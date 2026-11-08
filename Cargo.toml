@@ -1,0 +1,62 @@
+[workspace]
+members = ["lightning", "smart-bspd"]
+resolver = "3"
+
+[workspace.dependencies]
+embassy-stm32 = { version = "0.6.0", features = ["defmt", "unstable-pac", "memory-x", "time", "time-driver-any", "exti", "stm32h563zi"] }
+embassy-sync = { version = "0.8.0", features = ["defmt"] }
+embassy-executor = { version = "0.10.0", features = ["executor-thread", "executor-interrupt", "defmt", "embassy-time-driver", "platform-cortex-m"] }
+embassy-time = { version = "0.5.1",  features = ["defmt", "defmt-timestamp-uptime", "tick-hz-32_768"] }
+embassy-embedded-hal = { version = "0.6.0", features = ["defmt", "time"] }
+embassy-futures = { version = "0.1.2", features = ["defmt"] }
+
+defmt = "1"
+defmt-rtt = {version = "1", features = ["disable-blocking-mode"]}
+
+cortex-m = { version = "0.7", features = ["inline-asm", "critical-section-single-core"] }
+cortex-m-rt = "0.7"
+embedded-hal = { version = "1" }
+embedded-hal-bus = { version = "0.3", features = ["async", "defmt-03"] }
+embedded-io = { version = "0.7", features = ["defmt"] }
+embedded-io-async = { version = "0.7", features = ["defmt"] }
+panic-probe = { version = "1", features = ["print-defmt", "defmt-error"] }
+heapless = { version = "0.9", default-features = false }
+static_cell = "2.1"
+#chrono = { version = "^0.4", default-features = false}
+embedded-hal-async = { version = "1" }
+embedded-can = {version = "0.4" }
+bitfield = "0.19"
+bitfield-struct = "0.13"
+assign-resources = "0.5.0"
+
+can-handler = { git = "https://github.com/Northeastern-Electric-Racing/firmware-rs.git", branch = "develop" }
+cangen = { git = "https://github.com/Northeastern-Electric-Racing/firmware-rs.git", branch = "develop" }
+
+embassy-net = { version = "0.9.1", features = ["udp", "tcp", "medium-ethernet", "ipv4", "icmp-ping-reply", "defmt"] }
+rust-mqtt = { version = "0.5",default-features = false, features = ["defmt", "bump", "v5"]}
+embassy-ptp-driver = "0.1.0"
+
+[workspace.lints.clippy]
+all = { level = "allow", priority = -1 }
+correctness = "deny"
+perf = "deny"
+disallowed_types = "deny"
+default_numeric_fallback = "deny"
+
+[patch.crates-io]
+embassy-stm32 = { git = "https://github.com/embassy-rs/embassy", rev = "c0c0419f48c67e160ab0e3a8a93dcaaa2d4e84fb" }
+embassy-sync = { git = "https://github.com/embassy-rs/embassy", rev = "c0c0419f48c67e160ab0e3a8a93dcaaa2d4e84fb" }
+embassy-executor = { git = "https://github.com/embassy-rs/embassy", rev = "c0c0419f48c67e160ab0e3a8a93dcaaa2d4e84fb" }
+embassy-time = { git = "https://github.com/embassy-rs/embassy", rev = "c0c0419f48c67e160ab0e3a8a93dcaaa2d4e84fb" }
+embassy-futures = { git = "https://github.com/embassy-rs/embassy", rev = "c0c0419f48c67e160ab0e3a8a93dcaaa2d4e84fb" }
+embassy-embedded-hal = { git = "https://github.com/embassy-rs/embassy", rev = "c0c0419f48c67e160ab0e3a8a93dcaaa2d4e84fb" }
+embassy-ptp-driver = { git = "https://github.com/embassy-rs/embassy", rev = "c0c0419f48c67e160ab0e3a8a93dcaaa2d4e84fb" }
+embassy-net = { git = "https://github.com/embassy-rs/embassy", rev = "c0c0419f48c67e160ab0e3a8a93dcaaa2d4e84fb" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+incremental = false
+codegen-units = 1
+# note: debug = true is okay - debuginfo isn't flashed to the device!
+debug = true
