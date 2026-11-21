@@ -3,13 +3,13 @@
 
 use cortex_m::peripheral::SCB;
 use cortex_m_rt::{ExceptionFrame, exception};
-use defmt::*;
+use defmt::{debug, error};
 use embassy_executor::{InterruptExecutor, Spawner};
-use embassy_stm32::{pac, wdg::IndependentWatchdog};
+use embassy_stm32::{gpio::Input, pac, wdg::IndependentWatchdog};
 use embassy_time::Timer;
 use {defmt_rtt as _, panic_probe as _};
 
-use embassy_stm32::adc::{self, Adc, AdcChannel, BasicAdcRegs, RxDma, SampleTime};
+use embassy_stm32::adc::{self as embassy_adc, Adc, AdcChannel, BasicAdcRegs, RxDma, SampleTime};
 use embassy_stm32::peripherals::{
     ADC1, GPDMA1_CH0, PA0, PA1, PA6, PA7, PB0, PB1, PC13, PC14, PC15,
 };
@@ -24,9 +24,14 @@ use embassy_stm32::exti::{self, ExtiInput};
 use embassy_stm32::gpio::Pull;
 use embassy_stm32::mode::Async;
 
-mod apps;
-mod bspd;
+// mod adc;
 mod can;
+
+#[cfg(feature = "bspd")]
+mod bspd;
+
+#[cfg(feature = "pedals")]
+mod pedals;
 
 bind_interrupts!(struct Irqs {
     GPDMA1_CHANNEL0 => dma::InterruptHandler<GPDMA1_CH0>;
@@ -107,17 +112,27 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(unwrap!(exti_button_task(bspd_trigger_input)));
     spawner.spawn(unwrap!(exti_button_task(bspd_integrity_input)));
 
-    spawner.spawn(unwrap!(adc1_task(
-        p.ADC1,
-        p.GPDMA1_CH0,
-        sender,
-        p.PA0,
-        p.PA1,
-        p.PA6,
-        p.PA7,
-        p.PB0,
-        p.PB1
-    )));
+    let ident = Input::new(p.PB15, Pull::Down);
+
+    #[cfg(feature = "bspd")]
+    {
+        use crate::bspd::BspdResources;
+
+        if ident.is_high() {
+            panic!("The wrong code was deployed to the pedals board!");
+        }
+        spawner.spawn(
+            bspd::bspd_task(BspdResources {
+                adc: p.ADC1,
+                dma: p.GPDMA1_CH1,
+                integrity: p.PC14,
+                trigger: p.PC15,
+                low_current: p.PA6,
+                high_current: p.PA5,
+            })
+            .expect("Failed to spawn BSPD Task"),
+        );
+    }
 
     let mut watchdog = IndependentWatchdog::new(p.IWDG, 1000000);
     watchdog.unleash();
@@ -133,22 +148,7 @@ unsafe fn HardFault(_frame: &ExceptionFrame) -> ! {
     SCB::sys_reset() // <- you could do something other than reset
 }
 
-// TODO: Move this to adc.rs
-#[embassy_executor::task]
-async fn adc1_task(
-    adc: Peri<'static, ADC1>,
-    dma: Peri<'static, GPDMA1_CH0>,
-    sender: VoltageSender,
-    pin1: Peri<'static, PA0>,
-    pin2: Peri<'static, PA1>,
-    pin3: Peri<'static, PA6>,
-    pin4: Peri<'static, PA7>,
-    pin5: Peri<'static, PB0>,
-    pin6: Peri<'static, PB1>,
-) {
-    adc_task(adc, dma, Irqs, sender, pin1, pin2, pin3, pin4, pin5, pin6).await;
-}
-
+/*
 async fn adc_task<'a, T, D, I>(
     adc: Peri<'a, T>,
     mut dma: Peri<'a, D>,
@@ -214,6 +214,7 @@ async fn adc_task<'a, T, D, I>(
         ticker.next().await;
     }
 }
+*/
 
 #[embassy_executor::task]
 async fn exti_button_task(mut button: ExtiInput<'static, Async>) {

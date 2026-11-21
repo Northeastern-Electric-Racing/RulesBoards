@@ -1,7 +1,7 @@
 //! CAN bring-up for Smart BSPD.
 
-use can_handler::NerCan;
-use cangen::Msg;
+use can_handler::{NerCan, StdFilter};
+use cangen::{CanMessage, Msg};
 use defmt::debug;
 use embassy_stm32::can::{
     CanConfigurator, CanRx, CanTx, Frame, IT0InterruptHandler, IT1InterruptHandler,
@@ -9,7 +9,6 @@ use embassy_stm32::can::{
 use embassy_stm32::{Peri, bind_interrupts, peripherals};
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_sync::channel::Channel;
-
 bind_interrupts!(struct Irqs {
     FDCAN1_IT0 => IT0InterruptHandler<peripherals::FDCAN1>;
     FDCAN1_IT1 => IT1InterruptHandler<peripherals::FDCAN1>;
@@ -38,10 +37,24 @@ pub struct CanPins {
 /// initializes FDCAN peripheral and returns the split CanTx and CanRx structs
 pub fn init(pins: CanPins) -> (CanTx<'static>, CanRx<'static>) {
     let configurator = CanConfigurator::new(pins.can, pins.rx, pins.tx, Irqs);
-    // TODO: Create filters
-
-    let can = NerCan::init(configurator);
-    //TODO: Set filters
+    let filters = [
+        StdFilter {
+            slot: embassy_stm32::can::filter::StandardFilterSlot::_0,
+            id1: cangen::PedalSensorVoltages::ID,
+            id2: None,
+        },
+        StdFilter {
+            slot: embassy_stm32::can::filter::StandardFilterSlot::_1,
+            id1: cangen::LfiuHighCurrentAdcReadings::ID,
+            id2: None,
+        },
+        StdFilter {
+            slot: embassy_stm32::can::filter::StandardFilterSlot::_2,
+            id1: cangen::LfiuLowCurrentAdcReadings::ID,
+            id2: None,
+        },
+    ];
+    let can = NerCan::init(configurator).with_standard_filters(&filters);
     let (tx, rx, _props) = can.start();
 
     (tx, rx)

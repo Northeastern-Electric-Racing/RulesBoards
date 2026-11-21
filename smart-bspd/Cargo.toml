@@ -19,7 +19,15 @@ panic-probe.workspace = true
 #static_cell.workspace = true
 cangen.workspace = true
 can-handler.workspace = true
+uom.workspace = true
+strum = { version = "0.28.0", default-features = false, features = ["derive"] }
 
 
 [lints]
 workspace = true
+
+[features]
+pedals = []
+bspd =[]
+# WARN: This is only here for LSP support. This should not be present in code that gets deployed to the car
+default = ["pedals", "bspd"]  
