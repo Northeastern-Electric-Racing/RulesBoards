@@ -3,7 +3,7 @@
 
 use cortex_m::peripheral::SCB;
 use cortex_m_rt::{ExceptionFrame, exception};
-use defmt::{debug, error};
+use defmt::{debug, error, info, unwrap, warn};
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{gpio::Input, pac, wdg::IndependentWatchdog};
 use embassy_time::Timer;
@@ -114,6 +114,10 @@ async fn main(spawner: Spawner) -> ! {
 
     let ident = Input::new(p.PB15, Pull::Down);
 
+    #[cfg(all(feature = "bspd", feature = "pedals"))]
+    {
+        compile_error!("bspd and peadls are mutually exclusive features");
+    }
     #[cfg(feature = "bspd")]
     {
         use crate::bspd::BspdResources;
@@ -131,6 +135,29 @@ async fn main(spawner: Spawner) -> ! {
                 high_current: p.PA5,
             })
             .expect("Failed to spawn BSPD Task"),
+        );
+    }
+
+    #[cfg(feature = "pedals")]
+    {
+        if ident.is_low() {
+            panic!("The wrong code was deployed to the bspd board!");
+        }
+        spawner.spawn(
+            pedals::pedals_task(pedals::PedalsResources {
+                adc: p.ADC1,
+                dma: p.GPDMA1_CH1,
+                integrity: p.PC14,
+                threshold: p.PA7,
+                trigger: p.PC15,
+                brakes_1: p.PA6,
+                brakes_2: p.PA5,
+                accel_1: p.PA0,
+                accel_2: p.PA1,
+                window_max: p.PB0,
+                window_min: p.PB1,
+            })
+            .expect("Failed to init pedals task"),
         );
     }
 
