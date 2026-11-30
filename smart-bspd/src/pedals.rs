@@ -8,6 +8,7 @@ use embassy_stm32::{
     },
     bind_interrupts, pac, peripherals,
 };
+use embassy_time::{Duration, Ticker};
 use uom::si::{electric_potential::volt, f32::ElectricPotential};
 
 use crate::can;
@@ -43,9 +44,12 @@ pub struct PedalsAdcReadings {
     accel_2: ElectricPotential,
 }
 
-// Each half-buffer read must hold a whole number of NUM_ADCS-channel sweeps.
-const DMA_BUF_LEN: usize = 120;
 const NUM_ADCS: usize = 7;
+const SWEEPS_PER_READ: usize = 8;
+const READ_LEN: usize = NUM_ADCS * SWEEPS_PER_READ;
+const DMA_BUF_LEN: usize = 2 * READ_LEN;
+
+const APPS_PERIOD: Duration = Duration::from_millis(5);
 
 struct Adcs<'d> {
     // ADC1 samples PedalsAdcReadings in the order they are passed to the adc in new()
@@ -77,17 +81,13 @@ impl<'d> Adcs<'d> {
             adc: rb_adc,
         }
     }
-    pub async fn read(&mut self) -> Option<PedalsAdcReadings> {
-        let mut readings: [u16; DMA_BUF_LEN / 2] = [0u16; DMA_BUF_LEN / 2];
-        match self.adc.read(&mut readings).await {
-            Ok(_) => {
-                return Some(PedalsAdcReadings::from(readings));
-            }
-            Err(e) => {
-                warn!("Error reading ADC: {}", e);
-            }
-        };
-        None
+    pub fn read_latest(&mut self) -> Option<PedalsAdcReadings> {
+        let mut samples = [0u16; READ_LEN];
+        let len = self.adc.read_latest(&mut samples);
+        if len < NUM_ADCS {
+            return None;
+        }
+        Some(PedalsAdcReadings::from(&samples[..len]))
     }
 }
 
@@ -95,8 +95,8 @@ fn adc_to_voltage(adc: f32) -> ElectricPotential {
     ElectricPotential::new::<volt>(adc * 5.0 / 4096.0)
 }
 
-impl From<[u16; DMA_BUF_LEN / 2]> for PedalsAdcReadings {
-    fn from(value: [u16; DMA_BUF_LEN / 2]) -> Self {
+impl From<&[u16]> for PedalsAdcReadings {
+    fn from(value: &[u16]) -> Self {
         // Go through the ADC buffer and average each field
         let sweeps = value.chunks_exact(NUM_ADCS);
         let count = sweeps.len() as u32;
@@ -121,24 +121,27 @@ impl From<[u16; DMA_BUF_LEN / 2]> for PedalsAdcReadings {
     }
 }
 
+impl PedalsAdcReadings {
+    fn to_volt_frame(&self) -> cangen::PedalSensorVoltages {
+        cangen::PedalSensorVoltages::new()
+            .with_accel1_volts(self.accel_1.get::<volt>())
+            .with_accel2_volts(self.accel_2.get::<volt>())
+            .with_brake1_volts(self.brakes_1.get::<volt>())
+            .with_brake2_volts(self.brakes_2.get::<volt>())
+    }
+}
+
 #[embassy_executor::task]
 pub async fn pedals_task(r: PedalsResources) -> ! {
     let mut buf: [u16; DMA_BUF_LEN] = [0; DMA_BUF_LEN];
     let mut adcs = Adcs::new(r, &mut buf);
+    let mut ticker = Ticker::every(APPS_PERIOD);
     loop {
+        ticker.next().await;
         // TODO: Threshold and trigger checks
-        if let Some(readings) = adcs.read().await {
-            // function is known.
-            can::OUTGOING
-                .send(
-                    cangen::PedalSensorVoltages::new()
-                        .with_accel1_volts(readings.accel_1.get::<volt>())
-                        .with_accel2_volts(readings.accel_2.get::<volt>())
-                        .with_brake1_volts(readings.brakes_1.get::<volt>())
-                        .with_brake2_volts(readings.brakes_2.get::<volt>())
-                        .to_can_frame(),
-                )
-                .await;
+        match adcs.read_latest() {
+            Some(readings) => can::send_latest(readings.to_volt_frame().to_can_frame()),
+            None => warn!("No complete pedal ADC sweep available, skipping this period"),
         }
     }
 }
