@@ -98,19 +98,21 @@ async fn main(spawner: Spawner) -> ! {
         config.rcc.apb3_pre = APBPrescaler::Div1; // 200 Mhz
         config.rcc.voltage_scale = VoltageScale::Scale1;
         config.rcc.mux.adcdacsel = mux::Adcdacsel::Pll2R;
+        config.rcc.mux.fdcan12sel = mux::Fdcansel::Hse;
     }
 
     let p = embassy_stm32::init(config);
 
     let sender = VOLTAGES.sender();
 
-    let exti_button = ExtiInput::new(p.PA13, p.EXTI13, Pull::Down, Irqs);
-    let bspd_trigger_input = ExtiInput::new(p.PA14, p.EXTI14, Pull::Down, Irqs);
-    let bspd_integrity_input = ExtiInput::new(p.PA15, p.EXTI15, Pull::Down, Irqs);
-
-    spawner.spawn(unwrap!(exti_button_task(exti_button)));
-    spawner.spawn(unwrap!(exti_button_task(bspd_trigger_input)));
-    spawner.spawn(unwrap!(exti_button_task(bspd_integrity_input)));
+    can::start(
+        spawner,
+        can::CanPins {
+            can: p.FDCAN1,
+            rx: p.PB8,
+            tx: p.PB7,
+        },
+    );
 
     let ident = Input::new(p.PB15, Pull::Down);
 

@@ -5,6 +5,7 @@ use embassy_stm32::{
     adc::{Adc, AdcChannel, RingBufferedAdc, SampleTime},
     bind_interrupts, pac, peripherals,
 };
+use embassy_time::{Duration, Ticker};
 use uom::si::{electric_potential::volt, f32::ElectricPotential};
 
 use crate::can;
@@ -40,6 +41,8 @@ pub struct BspdAdcReadings {
 const DMA_BUF_LEN: usize = 120;
 const NUM_ADCS: usize = 2;
 
+const BSPD_PERIOD: Duration = Duration::from_millis(5);
+
 struct Adcs<'d> {
     // ADC1 samples `low_current` and `high_current`, in that order
     adc: RingBufferedAdc<'d, pac::adc::Adc>,
@@ -68,17 +71,13 @@ impl<'d> Adcs<'d> {
             adc: rb_adc,
         }
     }
-    pub async fn read(&mut self) -> Option<BspdAdcReadings> {
-        let mut readings: [u16; DMA_BUF_LEN / 2] = [0u16; DMA_BUF_LEN / 2];
-        match self.adc.read(&mut readings).await {
-            Ok(_) => {
-                return Some(BspdAdcReadings::from(readings));
-            }
-            Err(e) => {
-                warn!("Error reading ADC: {}", e);
-            }
-        };
-        None
+    pub fn read_latest(&mut self) -> Option<BspdAdcReadings> {
+        let mut samples = [0u16; DMA_BUF_LEN / 2];
+        let len = self.adc.read_latest(&mut samples);
+        if len < NUM_ADCS {
+            return None;
+        }
+        Some(BspdAdcReadings::from(&samples[..len]))
     }
 }
 
@@ -86,8 +85,8 @@ fn adc_to_voltage(adc: f32) -> ElectricPotential {
     ElectricPotential::new::<volt>(adc * 5.0 / 4096.0)
 }
 
-impl From<[u16; DMA_BUF_LEN / 2]> for BspdAdcReadings {
-    fn from(value: [u16; DMA_BUF_LEN / 2]) -> Self {
+impl From<&[u16]> for BspdAdcReadings {
+    fn from(value: &[u16]) -> Self {
         // Go through the ADC buffer and average each field
         let sweeps = value.chunks_exact(NUM_ADCS);
         let count = sweeps.len() as u32;
@@ -113,24 +112,22 @@ impl From<[u16; DMA_BUF_LEN / 2]> for BspdAdcReadings {
 pub async fn bspd_task(r: BspdResources) -> ! {
     let mut buf: [u16; DMA_BUF_LEN] = [0; DMA_BUF_LEN];
     let mut adcs = Adcs::new(r, &mut buf);
+    let mut ticker = Ticker::every(BSPD_PERIOD);
     loop {
+        ticker.next().await;
         // TODO: Threshold and trigger checks
-        if let Some(readings) = adcs.read().await {
+        if let Some(readings) = adcs.read_latest() {
             // function is known.
-            can::OUTGOING
-                .send(
-                    cangen::LfiuLowCurrentAdcReadings::new()
-                        .with_voltage(readings.low_current.get::<volt>())
-                        .to_can_frame(),
-                )
-                .await;
-            can::OUTGOING
-                .send(
-                    cangen::LfiuHighCurrentAdcReadings::new()
-                        .with_voltage(readings.high_current.get::<volt>())
-                        .to_can_frame(),
-                )
-                .await;
+            can::send_latest(
+                cangen::LfiuLowCurrentAdcReadings::new()
+                    .with_voltage(readings.low_current.get::<volt>())
+                    .to_can_frame(),
+            );
+            can::send_latest(
+                cangen::LfiuHighCurrentAdcReadings::new()
+                    .with_voltage(readings.high_current.get::<volt>())
+                    .to_can_frame(),
+            );
         }
     }
 }
