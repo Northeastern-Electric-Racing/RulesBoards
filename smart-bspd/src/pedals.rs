@@ -8,7 +8,7 @@ use embassy_stm32::{
     },
     bind_interrupts, pac, peripherals,
 };
-use uom::si::{electric_potential::volt, f32::ElectricPotential};
+use embassy_time::{Duration, Ticker};
 
 use crate::can;
 
@@ -21,8 +21,6 @@ bind_interrupts!(struct Irqs {
 pub struct PedalsResources {
     pub adc: Peri<'static, peripherals::ADC1>,
     pub dma: Peri<'static, peripherals::GPDMA1_CH1>,
-    pub integrity: Peri<'static, peripherals::PC14>,
-    pub trigger: Peri<'static, peripherals::PC15>,
     pub window_max: Peri<'static, peripherals::PB0>,
     pub window_min: Peri<'static, peripherals::PB1>,
     pub threshold: Peri<'static, peripherals::PA7>,
@@ -34,17 +32,17 @@ pub struct PedalsResources {
 
 #[derive(Debug)]
 pub struct PedalsAdcReadings {
-    window_max: ElectricPotential,
-    window_min: ElectricPotential,
-    threshold: ElectricPotential,
-    brakes_1: ElectricPotential,
-    brakes_2: ElectricPotential,
-    accel_1: ElectricPotential,
-    accel_2: ElectricPotential,
+    window_max: u16,
+    window_min: u16,
+    threshold: u16,
+    brakes_1: u16,
+    brakes_2: u16,
+    accel_1: u16,
+    accel_2: u16,
 }
 
 // Each half-buffer read must hold a whole number of NUM_ADCS-channel sweeps.
-const DMA_BUF_LEN: usize = 120;
+const DMA_BUF_LEN: usize = 7 * 2 * 4;
 const NUM_ADCS: usize = 7;
 
 struct Adcs<'d> {
@@ -60,6 +58,7 @@ impl<'d> Adcs<'d> {
                 buf,
                 Irqs,
                 [
+                    // QUESTION: Are Cycles125 the correct number of cycles?
                     (r.accel_1.reborrow_adc(), Cycles125),
                     (r.accel_2.reborrow_adc(), Cycles125),
                     (r.brakes_1.reborrow_adc(), Cycles125),
@@ -91,9 +90,9 @@ impl<'d> Adcs<'d> {
     }
 }
 
-fn adc_to_voltage(adc: f32) -> ElectricPotential {
-    ElectricPotential::new::<volt>(adc * 5.0 / 4096.0)
-}
+// fn adc_to_voltage(adc: f32) -> ElectricPotential {
+//     ElectricPotential::new::<volt>(adc * 5.0 / 4096.0)
+// }
 
 impl From<[u16; DMA_BUF_LEN / 2]> for PedalsAdcReadings {
     fn from(value: [u16; DMA_BUF_LEN / 2]) -> Self {
@@ -110,13 +109,13 @@ impl From<[u16; DMA_BUF_LEN / 2]> for PedalsAdcReadings {
 
         // Indices follow the channel order passed to into_ring_buffered() in Adcs::new()
         PedalsAdcReadings {
-            accel_1: adc_to_voltage(avg(0) as f32),
-            accel_2: adc_to_voltage(avg(1) as f32),
-            brakes_1: adc_to_voltage(avg(2) as f32),
-            brakes_2: adc_to_voltage(avg(3) as f32),
-            window_min: adc_to_voltage(avg(4) as f32),
-            window_max: adc_to_voltage(avg(5) as f32),
-            threshold: adc_to_voltage(avg(6) as f32),
+            accel_1: (avg(0)),
+            accel_2: (avg(1)),
+            brakes_1: (avg(2)),
+            brakes_2: (avg(3)),
+            window_min: (avg(4)),
+            window_max: (avg(5)),
+            threshold: (avg(6)),
         }
     }
 }
@@ -125,20 +124,33 @@ impl From<[u16; DMA_BUF_LEN / 2]> for PedalsAdcReadings {
 pub async fn pedals_task(r: PedalsResources) -> ! {
     let mut buf: [u16; DMA_BUF_LEN] = [0; DMA_BUF_LEN];
     let mut adcs = Adcs::new(r, &mut buf);
+    let mut ticker = Ticker::every(Duration::from_millis(5));
+    let mut num_ticks: u16 = 0;
     loop {
+        ticker.next().await;
         // TODO: Threshold and trigger checks
         if let Some(readings) = adcs.read().await {
-            // function is known.
             can::OUTGOING
                 .send(
-                    cangen::PedalSensorVoltages::new()
-                        .with_accel1_volts(readings.accel_1.get::<volt>())
-                        .with_accel2_volts(readings.accel_2.get::<volt>())
-                        .with_brake1_volts(readings.brakes_1.get::<volt>())
-                        .with_brake2_volts(readings.brakes_2.get::<volt>())
+                    cangen::PedalSensorReadings::new()
+                        .with_accel1_adc(readings.accel_1)
+                        .with_accel2_adc(readings.accel_2)
+                        .with_brake1_adc(readings.brakes_1)
+                        .with_brake2_adc(readings.brakes_2)
                         .to_can_frame(),
                 )
                 .await;
+            if num_ticks % 20 == 0 {
+                can::OUTGOING
+                    .send(
+                        cangen::BrakeWindows::new()
+                            .with_window_min(readings.window_min)
+                            .with_window_max(readings.window_max)
+                            .to_can_frame(),
+                    )
+                    .await
+            }
         }
+        num_ticks = num_ticks.wrapping_add(1);
     }
 }

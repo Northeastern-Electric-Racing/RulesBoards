@@ -40,7 +40,7 @@ pub fn init(pins: CanPins) -> (CanTx<'static>, CanRx<'static>) {
     let filters = [
         StdFilter {
             slot: embassy_stm32::can::filter::StandardFilterSlot::_0,
-            id1: cangen::PedalSensorVoltages::ID,
+            id1: cangen::PedalSensorReadings::ID,
             id2: None,
         },
         StdFilter {

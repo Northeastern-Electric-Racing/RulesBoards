@@ -147,15 +147,13 @@ async fn main(spawner: Spawner) -> ! {
             pedals::pedals_task(pedals::PedalsResources {
                 adc: p.ADC1,
                 dma: p.GPDMA1_CH1,
-                integrity: p.PC14,
-                threshold: p.PA7,
-                trigger: p.PC15,
                 brakes_1: p.PA6,
                 brakes_2: p.PA5,
                 accel_1: p.PA0,
                 accel_2: p.PA1,
                 window_max: p.PB0,
                 window_min: p.PB1,
+                threshold: p.PA7,
             })
             .expect("Failed to init pedals task"),
         );
