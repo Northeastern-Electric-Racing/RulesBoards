@@ -5,7 +5,6 @@ use embassy_stm32::{
     adc::{Adc, AdcChannel, RingBufferedAdc, SampleTime},
     bind_interrupts, pac, peripherals,
 };
-use uom::si::{electric_potential::volt, f32::ElectricPotential};
 
 use crate::can;
 
@@ -32,8 +31,8 @@ pub struct BspdAdcReadings {
     // window_max: ElectricPotential,
     // window_min: ElectricPotential,
     // threshold: ElectricPotential,
-    low_current: ElectricPotential,
-    high_current: ElectricPotential,
+    low_current: u16,
+    high_current: u16,
 }
 
 // Each half-buffer read must hold a whole number of NUM_ADCS-channel sweeps.
@@ -82,10 +81,6 @@ impl<'d> Adcs<'d> {
     }
 }
 
-fn adc_to_voltage(adc: f32) -> ElectricPotential {
-    ElectricPotential::new::<volt>(adc * 5.0 / 4096.0)
-}
-
 impl From<[u16; DMA_BUF_LEN / 2]> for BspdAdcReadings {
     fn from(value: [u16; DMA_BUF_LEN / 2]) -> Self {
         // Go through the ADC buffer and average each field
@@ -103,8 +98,8 @@ impl From<[u16; DMA_BUF_LEN / 2]> for BspdAdcReadings {
             // window_max: adc_to_voltage(avg(0) as f32),
             // window_min: adc_to_voltage(avg(1) as f32),
             // threshold: adc_to_voltage(avg(2) as f32),
-            low_current: adc_to_voltage(avg(0) as f32),
-            high_current: adc_to_voltage(avg(1) as f32),
+            low_current: avg(0),
+            high_current: avg(1),
         }
     }
 }
@@ -120,14 +115,14 @@ pub async fn bspd_task(r: BspdResources) -> ! {
             can::OUTGOING
                 .send(
                     cangen::LfiuLowCurrentAdcReadings::new()
-                        .with_voltage(readings.low_current.get::<volt>())
+                        .with_voltage(readings.low_current)
                         .to_can_frame(),
                 )
                 .await;
             can::OUTGOING
                 .send(
                     cangen::LfiuHighCurrentAdcReadings::new()
-                        .with_voltage(readings.high_current.get::<volt>())
+                        .with_voltage(readings.high_current)
                         .to_can_frame(),
                 )
                 .await;
