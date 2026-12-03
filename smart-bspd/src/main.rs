@@ -3,13 +3,13 @@
 
 use cortex_m::peripheral::SCB;
 use cortex_m_rt::{ExceptionFrame, exception};
-use defmt::*;
+use defmt::{debug, error, info, unwrap, warn};
 use embassy_executor::{InterruptExecutor, Spawner};
-use embassy_stm32::{pac, wdg::IndependentWatchdog};
+use embassy_stm32::{gpio::Input, pac, wdg::IndependentWatchdog};
 use embassy_time::Timer;
 use {defmt_rtt as _, panic_probe as _};
 
-use embassy_stm32::adc::{self, Adc, AdcChannel, BasicAdcRegs, RxDma, SampleTime};
+use embassy_stm32::adc::{self as embassy_adc, Adc, AdcChannel, BasicAdcRegs, RxDma, SampleTime};
 use embassy_stm32::peripherals::{
     ADC1, GPDMA1_CH0, PA0, PA1, PA6, PA7, PB0, PB1, PC13, PC14, PC15,
 };
@@ -24,9 +24,14 @@ use embassy_stm32::exti::{self, ExtiInput};
 use embassy_stm32::gpio::Pull;
 use embassy_stm32::mode::Async;
 
-mod apps;
-mod bspd;
+// mod adc;
 mod can;
+
+#[cfg(feature = "bspd")]
+mod bspd;
+
+#[cfg(feature = "pedals")]
+mod pedals;
 
 bind_interrupts!(struct Irqs {
     GPDMA1_CHANNEL0 => dma::InterruptHandler<GPDMA1_CH0>;
@@ -93,31 +98,70 @@ async fn main(spawner: Spawner) -> ! {
         config.rcc.apb3_pre = APBPrescaler::Div1; // 200 Mhz
         config.rcc.voltage_scale = VoltageScale::Scale1;
         config.rcc.mux.adcdacsel = mux::Adcdacsel::Pll2R;
+        config.rcc.mux.fdcan12sel = mux::Fdcansel::Hse;
     }
 
     let p = embassy_stm32::init(config);
 
     let sender = VOLTAGES.sender();
 
-    let exti_button = ExtiInput::new(p.PA13, p.EXTI13, Pull::Down, Irqs);
-    let bspd_trigger_input = ExtiInput::new(p.PA14, p.EXTI14, Pull::Down, Irqs);
-    let bspd_integrity_input = ExtiInput::new(p.PA15, p.EXTI15, Pull::Down, Irqs);
+    can::start(
+        spawner,
+        can::CanPins {
+            can: p.FDCAN1,
+            rx: p.PB8,
+            tx: p.PB7,
+        },
+    );
 
-    spawner.spawn(unwrap!(exti_button_task(exti_button)));
-    spawner.spawn(unwrap!(exti_button_task(bspd_trigger_input)));
-    spawner.spawn(unwrap!(exti_button_task(bspd_integrity_input)));
+    let ident = Input::new(p.PB15, Pull::Down);
 
-    spawner.spawn(unwrap!(adc1_task(
-        p.ADC1,
-        p.GPDMA1_CH0,
-        sender,
-        p.PA0,
-        p.PA1,
-        p.PA6,
-        p.PA7,
-        p.PB0,
-        p.PB1
-    )));
+    #[cfg(all(feature = "bspd", feature = "pedals"))]
+    {
+        compile_error!("bspd and peadls are mutually exclusive features");
+    }
+    #[cfg(feature = "bspd")]
+    {
+        use crate::bspd::BspdResources;
+
+        if ident.is_high() {
+            panic!("The wrong code was deployed to the pedals board!");
+        }
+        spawner.spawn(
+            bspd::bspd_task(BspdResources {
+                adc: p.ADC1,
+                dma: p.GPDMA1_CH1,
+                integrity: p.PC14,
+                trigger: p.PC15,
+                low_current: p.PA6,
+                high_current: p.PA5,
+            })
+            .expect("Failed to spawn BSPD Task"),
+        );
+    }
+
+    #[cfg(feature = "pedals")]
+    {
+        if ident.is_low() {
+            panic!("The wrong code was deployed to the bspd board!");
+        }
+        spawner.spawn(
+            pedals::pedals_task(pedals::PedalsResources {
+                adc: p.ADC1,
+                dma: p.GPDMA1_CH1,
+                integrity: p.PC14,
+                threshold: p.PA7,
+                trigger: p.PC15,
+                brakes_1: p.PA6,
+                brakes_2: p.PA5,
+                accel_1: p.PA0,
+                accel_2: p.PA1,
+                window_max: p.PB0,
+                window_min: p.PB1,
+            })
+            .expect("Failed to init pedals task"),
+        );
+    }
 
     let mut watchdog = IndependentWatchdog::new(p.IWDG, 1000000);
     watchdog.unleash();
@@ -133,22 +177,7 @@ unsafe fn HardFault(_frame: &ExceptionFrame) -> ! {
     SCB::sys_reset() // <- you could do something other than reset
 }
 
-// TODO: Move this to adc.rs
-#[embassy_executor::task]
-async fn adc1_task(
-    adc: Peri<'static, ADC1>,
-    dma: Peri<'static, GPDMA1_CH0>,
-    sender: VoltageSender,
-    pin1: Peri<'static, PA0>,
-    pin2: Peri<'static, PA1>,
-    pin3: Peri<'static, PA6>,
-    pin4: Peri<'static, PA7>,
-    pin5: Peri<'static, PB0>,
-    pin6: Peri<'static, PB1>,
-) {
-    adc_task(adc, dma, Irqs, sender, pin1, pin2, pin3, pin4, pin5, pin6).await;
-}
-
+/*
 async fn adc_task<'a, T, D, I>(
     adc: Peri<'a, T>,
     mut dma: Peri<'a, D>,
@@ -214,6 +243,7 @@ async fn adc_task<'a, T, D, I>(
         ticker.next().await;
     }
 }
+*/
 
 #[embassy_executor::task]
 async fn exti_button_task(mut button: ExtiInput<'static, Async>) {
