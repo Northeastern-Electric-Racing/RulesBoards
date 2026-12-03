@@ -3,26 +3,19 @@
 
 use cortex_m::peripheral::SCB;
 use cortex_m_rt::{ExceptionFrame, exception};
-use defmt::{debug, error, info, unwrap, warn};
-use embassy_executor::{InterruptExecutor, Spawner};
-use embassy_stm32::{gpio::Input, pac, wdg::IndependentWatchdog};
+use defmt::{debug, info};
+use embassy_executor::Spawner;
+use embassy_stm32::{gpio::Input, wdg::IndependentWatchdog};
 use embassy_time::Timer;
 use {defmt_rtt as _, panic_probe as _};
 
-use embassy_stm32::adc::{self as embassy_adc, Adc, AdcChannel, BasicAdcRegs, RxDma, SampleTime};
-use embassy_stm32::peripherals::{
-    ADC1, GPDMA1_CH0, PA0, PA1, PA6, PA7, PB0, PB1, PC13, PC14, PC15,
-};
+use embassy_stm32::peripherals::GPDMA1_CH0;
 use embassy_stm32::time::Hertz;
-use embassy_stm32::{Config, Peri, bind_interrupts, dma, interrupt};
-use embassy_time::{Duration, Instant, Ticker};
+use embassy_stm32::{Config, bind_interrupts, dma, interrupt};
 
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::watch::{Receiver, Sender, Watch};
 
-use embassy_stm32::exti::{self, ExtiInput};
+use embassy_stm32::exti::{self};
 use embassy_stm32::gpio::Pull;
-use embassy_stm32::mode::Async;
 
 // mod adc;
 mod can;

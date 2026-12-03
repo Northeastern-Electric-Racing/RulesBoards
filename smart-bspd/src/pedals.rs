@@ -1,11 +1,8 @@
 use cangen::ToCanFrame;
 use defmt::warn;
 use embassy_stm32::{
-    Peri, PeripheralType, Peripherals,
-    adc::{
-        Adc, AdcChannel, RingBufferedAdc,
-        SampleTime::{self, Cycles125},
-    },
+    Peri,
+    adc::{Adc, AdcChannel, RingBufferedAdc, SampleTime::Cycles125},
     bind_interrupts, pac, peripherals,
 };
 use embassy_time::{Duration, Ticker};

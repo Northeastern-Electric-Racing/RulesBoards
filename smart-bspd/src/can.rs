@@ -62,13 +62,6 @@ pub fn start(spawner: Spawner, pins: CanPins) {
     spawner.spawn(can_inbox_task().expect("Failed to spawn can::can_inbox_task()."));
 }
 
-pub fn send_latest(frame: Frame) {
-    if OUTGOING.try_send(frame).is_err() {
-        let _ = OUTGOING.try_receive();
-        let _ = OUTGOING.try_send(frame);
-    }
-}
-
 #[embassy_executor::task]
 pub async fn can_inbox_task() -> ! {
     loop {
