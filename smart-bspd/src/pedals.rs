@@ -32,18 +32,21 @@ pub struct PedalsResources {
 
 #[derive(Debug)]
 pub struct PedalsAdcReadings {
-    window_max: u16,
-    window_min: u16,
-    threshold: u16,
-    brakes_1: u16,
-    brakes_2: u16,
-    accel_1: u16,
-    accel_2: u16,
+    window_max: ElectricPotential,
+    window_min: ElectricPotential,
+    threshold: ElectricPotential,
+    brakes_1: ElectricPotential,
+    brakes_2: ElectricPotential,
+    accel_1: ElectricPotential,
+    accel_2: ElectricPotential,
 }
 
-// Each half-buffer read must hold a whole number of NUM_ADCS-channel sweeps.
-const DMA_BUF_LEN: usize = 7 * 2 * 4;
 const NUM_ADCS: usize = 7;
+const SWEEPS_PER_READ: usize = 8;
+const READ_LEN: usize = NUM_ADCS * SWEEPS_PER_READ;
+const DMA_BUF_LEN: usize = 2 * READ_LEN;
+
+const APPS_PERIOD: Duration = Duration::from_millis(5);
 
 struct Adcs<'d> {
     // ADC1 samples PedalsAdcReadings in the order they are passed to the adc in new()
@@ -117,6 +120,16 @@ impl From<[u16; DMA_BUF_LEN / 2]> for PedalsAdcReadings {
             window_max: (avg(5)),
             threshold: (avg(6)),
         }
+    }
+}
+
+impl PedalsAdcReadings {
+    fn to_volt_frame(&self) -> cangen::PedalSensorVoltages {
+        cangen::PedalSensorVoltages::new()
+            .with_accel1_volts(self.accel_1.get::<volt>())
+            .with_accel2_volts(self.accel_2.get::<volt>())
+            .with_brake1_volts(self.brakes_1.get::<volt>())
+            .with_brake2_volts(self.brakes_2.get::<volt>())
     }
 }
 

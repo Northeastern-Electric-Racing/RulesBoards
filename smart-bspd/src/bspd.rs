@@ -5,6 +5,8 @@ use embassy_stm32::{
     adc::{Adc, AdcChannel, RingBufferedAdc, SampleTime},
     bind_interrupts, pac, peripherals,
 };
+use embassy_time::{Duration, Ticker};
+use uom::si::{electric_potential::volt, f32::ElectricPotential};
 
 use crate::can;
 
@@ -39,6 +41,8 @@ pub struct BspdAdcReadings {
 const DMA_BUF_LEN: usize = 120;
 const NUM_ADCS: usize = 2;
 
+const BSPD_PERIOD: Duration = Duration::from_millis(5);
+
 struct Adcs<'d> {
     // ADC1 samples `low_current` and `high_current`, in that order
     adc: RingBufferedAdc<'d, pac::adc::Adc>,
@@ -70,8 +74,11 @@ impl<'d> Adcs<'d> {
     pub async fn read(&mut self) -> Option<BspdAdcReadings> {
         let mut readings: [u16; DMA_BUF_LEN / 2] = [0u16; DMA_BUF_LEN / 2];
         match self.adc.read(&mut readings).await {
-            Ok(_) => {
-                return Some(BspdAdcReadings::from(readings));
+            Ok(len) => {
+                if len < NUM_ADCS {
+                    return None;
+                }
+                return Some(BspdAdcReadings::from(readings[..len]));
             }
             Err(e) => {
                 warn!("Error reading ADC: {}", e);
