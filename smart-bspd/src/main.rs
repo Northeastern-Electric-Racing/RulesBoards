@@ -40,26 +40,6 @@ bind_interrupts!(struct Irqs {
     EXTI15 => exti::InterruptHandler<interrupt::typelevel::EXTI15>;
 });
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Voltages {
-    pub apps1: f32,
-    pub apps2: f32,
-    pub bspd: f32,
-    pub bspd_thresh: f32,
-    pub bspd_max: f32,
-    pub bspd_min: f32,
-    pub seq: u32,
-}
-
-const RECEIVERS: usize = 2;
-
-static VOLTAGES: Watch<CriticalSectionRawMutex, Voltages, RECEIVERS> = Watch::new();
-
-type VoltageSender = Sender<'static, CriticalSectionRawMutex, Voltages, RECEIVERS>;
-type VoltageReceiver = Receiver<'static, CriticalSectionRawMutex, Voltages, RECEIVERS>;
-
-static EXECUTOR_HIGH: InterruptExecutor = InterruptExecutor::new();
-
 #[embassy_executor::main]
 async fn main(spawner: Spawner) -> ! {
     info!("Initializing project...");
@@ -103,8 +83,6 @@ async fn main(spawner: Spawner) -> ! {
 
     let p = embassy_stm32::init(config);
 
-    let sender = VOLTAGES.sender();
-
     can::start(
         spawner,
         can::CanPins {
@@ -113,8 +91,6 @@ async fn main(spawner: Spawner) -> ! {
             tx: p.PB7,
         },
     );
-
-    let ident = Input::new(p.PB15, Pull::Down);
 
     let ident = Input::new(p.PB15, Pull::Down);
 
@@ -244,33 +220,3 @@ async fn adc_task<'a, T, D, I>(
     }
 }
 */
-
-#[embassy_executor::task]
-async fn exti_button_task(mut button: ExtiInput<'static, Async>) {
-    loop {
-        button.wait_for_falling_edge().await;
-        info!("EXTI Button Pressed");
-        // Add whatever firmware wants here
-        button.wait_for_rising_edge().await;
-    }
-}
-
-#[embassy_executor::task]
-async fn bspd_trigger_task(mut input: ExtiInput<'static, Async>) {
-    loop {
-        input.wait_for_rising_edge().await;
-        info!("BSPD Threshold Passed");
-        // TODO: Send CAN message
-        input.wait_for_falling_edge().await
-    }
-}
-
-#[embassy_executor::task]
-async fn bspd_integrity_task(mut input: ExtiInput<'static, Async>) {
-    loop {
-        input.wait_for_rising_edge().await;
-        warn!("BSPD Sensor Out of Bounds!");
-        // TODO: Send CAN message
-        input.wait_for_rising_edge().await;
-    }
-}
