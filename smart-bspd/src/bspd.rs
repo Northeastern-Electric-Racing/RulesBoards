@@ -33,8 +33,8 @@ pub struct BspdAdcReadings {
     // window_max: ElectricPotential,
     // window_min: ElectricPotential,
     // threshold: ElectricPotential,
-    low_current: u16,
-    high_current: u16,
+    low_voltage: ElectricPotential,
+    high_voltage: ElectricPotential,
 }
 
 // Each half-buffer read must hold a whole number of NUM_ADCS-channel sweeps.
@@ -65,6 +65,8 @@ impl<'d> Adcs<'d> {
                 .into_iter(),
                 None,
             );
+        // Keep reads on sweep boundaries so index 0 is always low_current
+        rb_adc.set_alignment(NUM_ADCS);
         rb_adc.start();
         Adcs {
             // resources: r,
@@ -73,18 +75,11 @@ impl<'d> Adcs<'d> {
     }
     pub async fn read(&mut self) -> Option<BspdAdcReadings> {
         let mut readings: [u16; DMA_BUF_LEN / 2] = [0u16; DMA_BUF_LEN / 2];
-        match self.adc.read(&mut readings).await {
-            Ok(len) => {
-                if len < NUM_ADCS {
-                    return None;
-                }
-                return Some(BspdAdcReadings::from(readings[..len]));
-            }
-            Err(e) => {
-                warn!("Error reading ADC: {}", e);
-            }
-        };
-        None
+        if self.adc.read_latest(&mut readings) > 0 {
+            Some(BspdAdcReadings::from(readings))
+        } else {
+            None
+        }
     }
 }
 
@@ -105,10 +100,14 @@ impl From<[u16; DMA_BUF_LEN / 2]> for BspdAdcReadings {
             // window_max: adc_to_voltage(avg(0) as f32),
             // window_min: adc_to_voltage(avg(1) as f32),
             // threshold: adc_to_voltage(avg(2) as f32),
-            low_current: avg(0),
-            high_current: avg(1),
+            low_voltage: adc_to_voltage(avg(0) as f32),
+            high_voltage: adc_to_voltage(avg(1) as f32),
         }
     }
+}
+
+fn adc_to_voltage(adc: f32) -> ElectricPotential {
+    ElectricPotential::new::<volt>(adc * 5.0 / 4096.0)
 }
 
 #[embassy_executor::task]
@@ -122,14 +121,14 @@ pub async fn bspd_task(r: BspdResources) -> ! {
             can::OUTGOING
                 .send(
                     cangen::LfiuLowCurrentAdcReadings::new()
-                        .with_voltage(readings.low_current)
+                        .with_voltage(readings.low_voltage.get::<volt>())
                         .to_can_frame(),
                 )
                 .await;
             can::OUTGOING
                 .send(
                     cangen::LfiuHighCurrentAdcReadings::new()
-                        .with_voltage(readings.high_current)
+                        .with_voltage(readings.high_voltage.get::<volt>())
                         .to_can_frame(),
                 )
                 .await;

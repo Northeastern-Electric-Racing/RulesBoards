@@ -68,6 +68,8 @@ impl<'d> Adcs<'d> {
                 .into_iter(),
                 None,
             );
+        // Keep reads on sweep boundaries so index 0 is always accel_1
+        rb_adc.set_alignment(NUM_ADCS);
         rb_adc.start();
         Adcs {
             // resources: r,
@@ -76,21 +78,13 @@ impl<'d> Adcs<'d> {
     }
     pub async fn read(&mut self) -> Option<PedalsAdcReadings> {
         let mut readings: [u16; DMA_BUF_LEN / 2] = [0u16; DMA_BUF_LEN / 2];
-        match self.adc.read(&mut readings).await {
-            Ok(_) => {
-                return Some(PedalsAdcReadings::from(readings));
-            }
-            Err(e) => {
-                warn!("Error reading ADC: {}", e);
-            }
-        };
-        None
+        if self.adc.read_latest(&mut readings) > 0 {
+            Some(PedalsAdcReadings::from(readings))
+        } else {
+            None
+        }
     }
 }
-
-// fn adc_to_voltage(adc: f32) -> ElectricPotential {
-//     ElectricPotential::new::<volt>(adc * 5.0 / 4096.0)
-// }
 
 impl From<[u16; DMA_BUF_LEN / 2]> for PedalsAdcReadings {
     fn from(value: [u16; DMA_BUF_LEN / 2]) -> Self {
