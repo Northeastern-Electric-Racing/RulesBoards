@@ -1,6 +1,6 @@
 use embassy_stm32::Peri;
 use embassy_stm32::gpio::{Level, Output, Speed};
-use embassy_stm32::peripherals::{PE4, PE5};
+use embassy_stm32::peripherals::{PA4, PA3};
 
 /// Owns the two status LEDs
 pub struct Leds {
@@ -9,7 +9,7 @@ pub struct Leds {
 }
 
 impl Leds {
-    pub fn new(red: Peri<'static, PE4>, green: Peri<'static, PE5>) -> Self {
+    pub fn new(red: Peri<'static, PA4>, green: Peri<'static, PA3>) -> Self {
         Self {
             red: Output::new(red, Level::Low, Speed::Low),
             green: Output::new(green, Level::Low, Speed::Low),

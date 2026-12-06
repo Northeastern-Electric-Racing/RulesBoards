@@ -95,22 +95,22 @@ async fn main(spawner: Spawner) -> ! {
         tx: p.PB13,
     });
     spawner.spawn(
-        ner_can::can_tx(
+        can_handler::can_tx(
             can_tx_half,
             can::OUTGOING.dyn_receiver(),
             can::OUTGOING.dyn_sender(),
         )
-        .expect("Failed to spawn ner_can::can_tx()."),
+        .expect("Failed to spawn can_handler::can_tx()."),
     );
     spawner.spawn(
-        ner_can::can_rx(can_rx_half, can::INCOMING.dyn_sender())
-            .expect("Failed to spawn ner_can::can_rx()."),
+        can_handler::can_rx(can_rx_half, can::INCOMING.dyn_sender())
+            .expect("Failed to spawn can_handler::can_rx()."),
     );
     spawner.spawn(can::can_inbox_task().expect("Failed to spawn can::can_inbox_task()."));
     spawner.spawn(can::can_pulse_task().expect("Failed to spawn can::can_pulse_task()."));
 
     spawner.spawn(
-        statemachine::statemachine_task(lights::Leds::new(p.PE4, p.PE5))
+        statemachine::statemachine_task(lights::Leds::new(p.PA4, p.PA3))
             .expect("Failed to spawn state machine"),
     );
 
