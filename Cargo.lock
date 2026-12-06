@@ -97,7 +97,7 @@ checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
 [[package]]
 name = "can-handler"
 version = "0.1.0"
-source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=develop#26979bef0c8b10d0af1e24fcf2d9d65b8fa75f31"
+source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=develop#ecad52a7b4cca43e4a49eaba5d042d0307b51322"
 dependencies = [
  "defmt",
  "embassy-executor",
@@ -112,17 +112,18 @@ dependencies = [
 [[package]]
 name = "cangen"
 version = "0.1.0"
-source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=develop#26979bef0c8b10d0af1e24fcf2d9d65b8fa75f31"
+source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=develop#ecad52a7b4cca43e4a49eaba5d042d0307b51322"
 dependencies = [
  "bitfield-struct",
  "cangen-macro",
+ "defmt",
  "embedded-can",
 ]
 
 [[package]]
 name = "cangen-macro"
 version = "0.1.0"
-source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=develop#26979bef0c8b10d0af1e24fcf2d9d65b8fa75f31"
+source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=develop#ecad52a7b4cca43e4a49eaba5d042d0307b51322"
 dependencies = [
  "definition-rs",
  "heck",
@@ -248,7 +249,7 @@ dependencies = [
 [[package]]
 name = "definition-rs"
 version = "0.1.0"
-source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=develop#26979bef0c8b10d0af1e24fcf2d9d65b8fa75f31"
+source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=develop#ecad52a7b4cca43e4a49eaba5d042d0307b51322"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1429,8 +1430,3 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
-
-[[patch.unused]]
-name = "embassy-net"
-version = "0.9.1"
-source = "git+https://github.com/embassy-rs/embassy?rev=c0c0419f48c67e160ab0e3a8a93dcaaa2d4e84fb#c0c0419f48c67e160ab0e3a8a93dcaaa2d4e84fb"
