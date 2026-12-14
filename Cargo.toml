@@ -32,6 +32,10 @@ assign-resources = "0.5.0"
 can-handler = { git = "https://github.com/Northeastern-Electric-Racing/firmware-rs.git", branch = "develop", default-features = false }
 cangen = { git = "https://github.com/Northeastern-Electric-Racing/firmware-rs.git", branch = "develop" }
 
+# defmt over a UART (used by the `renode` features). TEMPORARY local path: switch to the git
+# dependency (like the firmware-rs crates above) once defmt-uart is on firmware-rs develop.
+defmt-uart = { path = "../firmware-rs/platform/defmt-uart" }
+
 embassy-net = { version = "0.9.1", features = ["udp", "tcp", "medium-ethernet", "ipv4", "icmp-ping-reply", "defmt"] }
 rust-mqtt = { version = "0.5",default-features = false, features = ["defmt", "bump", "v5"]}
 embassy-ptp-driver = "0.1.0"

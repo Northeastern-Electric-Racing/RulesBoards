@@ -3,6 +3,11 @@ edition = "2024"
 name = "lightning"
 version = "0.1.0"
 
+[features]
+# Route defmt logs over USART2 (TX = PA2) instead of RTT, for running in Renode
+# (see h5-projects-rs/renode/README.md).
+renode = ["dep:defmt-uart", "dep:static_cell"]
+
 [dependencies]
 cortex-m.workspace = true
 cortex-m-rt.workspace = true
@@ -17,7 +22,8 @@ embassy-futures.workspace = true
 heapless.workspace = true
 panic-probe.workspace = true
 embedded-can.workspace = true
-#static_cell.workspace = true
+static_cell = { workspace = true, optional = true }
+defmt-uart = { workspace = true, optional = true }
 can-handler.workspace = true
 cangen.workspace = true
 

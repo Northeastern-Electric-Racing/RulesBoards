@@ -299,6 +299,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "defmt-uart"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "defmt",
+ "embedded-io 0.7.1",
+]
+
+[[package]]
 name = "document-features"
 version = "0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -743,6 +752,7 @@ dependencies = [
  "cortex-m-rt",
  "defmt",
  "defmt-rtt",
+ "defmt-uart",
  "embassy-embedded-hal",
  "embassy-executor",
  "embassy-futures",
@@ -752,6 +762,7 @@ dependencies = [
  "embedded-can",
  "heapless",
  "panic-probe",
+ "static_cell",
 ]
 
 [[package]]
@@ -1130,6 +1141,15 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "static_cell"
+version = "2.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0530892bb4fa575ee0da4b86f86c667132a94b74bb72160f58ee5a4afec74c23"
+dependencies = [
+ "portable-atomic",
+]
 
 [[package]]
 name = "stm32-fmc"

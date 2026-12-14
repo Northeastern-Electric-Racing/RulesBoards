@@ -19,7 +19,9 @@ use embassy_stm32::{bind_interrupts, wdg::IndependentWatchdog};
 use embassy_time::{Duration, Ticker};
 use heapless::String;
 
-use {defmt_rtt as _, panic_probe as _};
+#[cfg(not(feature = "renode"))]
+use defmt_rtt as _;
+use panic_probe as _;
 
 bind_interrupts!(struct IrqsUsart {
     LPUART1 => usart::InterruptHandler<peripherals::LPUART1>;
@@ -74,6 +76,20 @@ async fn main(spawner: Spawner) -> ! {
 
     // initialize the project, ensure we can debug during sleep
     let p = embassy_stm32::init(config);
+
+    // Renode build: defmt goes out on USART2 (TX = PA2), because LPUART1 (PA9/PA10) is used by the
+    // firmware itself. Logs before this point are dropped.
+    #[cfg(feature = "renode")]
+    {
+        use embassy_stm32::{mode::Blocking, usart::UartTx};
+        static LOG_UART: static_cell::StaticCell<UartTx<'static, Blocking>> =
+            static_cell::StaticCell::new();
+        let mut config = usart::Config::default();
+        config.baudrate = 115_200;
+        if let Ok(tx) = UartTx::new_blocking(p.USART2, p.PA2, config) {
+            defmt_uart::init(LOG_UART.init(tx));
+        }
+    }
 
     // There used to be some configuration here, but I removed it s.t I wouldn't step on NerCan's toes
     let mut usart_config = usart::Config::default();
