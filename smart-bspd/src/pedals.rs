@@ -2,8 +2,14 @@ use cangen::ToCanFrame;
 use defmt::warn;
 use embassy_stm32::{
     Peri,
-    adc::{Adc, AdcChannel, RingBufferedAdc, SampleTime::Cycles125},
-    bind_interrupts, pac, peripherals,
+    adc::{
+        Adc, AdcChannel, Exten, InjectedAdc, InjectedAdcTrigger, RingBufferedAdc,
+        SampleTime::{Cycles125, Cycles6405},
+    },
+    bind_interrupts,
+    mode::Async,
+    pac, peripherals,
+    triggers::TIM1_TRGO,
 };
 use embassy_time::{Duration, Ticker};
 
@@ -27,87 +33,117 @@ pub struct PedalsResources {
     pub accel_2: Peri<'static, peripherals::PA1>,
 }
 
+// Safety-critical pedal readings that need to be ran very quickly
 #[derive(Debug)]
-pub struct PedalsAdcReadings {
-    window_max: u16,
-    window_min: u16,
-    threshold: u16,
+pub struct TimeSensitiveAdcReadings {
     brakes_1: u16,
     brakes_2: u16,
     accel_1: u16,
     accel_2: u16,
 }
 
-const NUM_ADCS: usize = 7;
-const SWEEPS_PER_READ: usize = 8;
-const READ_LEN: usize = NUM_ADCS * SWEEPS_PER_READ;
+// Split the ADC into 2 channels to use less of the ADC
+#[derive(Debug)]
+pub struct SlowAdcReadings {
+    window_max: u16,
+    window_min: u16,
+    threshold: u16,
+}
+
+const NUM_FAST: usize = 4;
+const NUM_SLOW: usize = 3;
+
+// Slow channels are read once every SLOW_EVERY_TICKS 5 ms ticks (5 s, i.e. 0.2 Hz)
+const SLOW_EVERY_TICKS: u16 = 1000;
+
+// Pretty much just taken from Claude, but
+// floor((f*T_read)/(samples+1*12.5)) taking it down to a multiple of NUM_FAST
+// Not quite sure this is right, but the clock speed for this ADC is set very high so it makes sense
+// that the buffer would need to be big
+const READ_LEN: usize = 10_000;
 const DMA_BUF_LEN: usize = 2 * READ_LEN;
 
 struct Adcs<'d> {
-    // ADC1 samples PedalsAdcReadings in the order they are passed to the adc in new()
-    adc: RingBufferedAdc<'d, pac::adc::Adc>,
+    // The fast sequence that gets ran automatically
+    fast_adc: RingBufferedAdc<'d, pac::adc::Adc>,
+    // The slow, software triggered sequence s.t it updates much, much slower
+    slow_adc: InjectedAdc<'d, pac::adc::Adc, Async>,
 }
 
 impl<'d> Adcs<'d> {
-    pub fn new(mut r: PedalsResources, buf: &'d mut [u16; DMA_BUF_LEN]) -> Self {
-        let mut rb_adc: RingBufferedAdc<'d, pac::adc::Adc> =
-            Adc::new(r.adc, Irqs, Default::default()).into_ring_buffered(
+    pub fn new(r: PedalsResources, buf: &'d mut [u16; DMA_BUF_LEN]) -> Self {
+        let (mut fast_adc, slow_adc) = Adc::new(r.adc, Irqs, Default::default())
+            .into_ring_buffered_and_injected(
                 r.dma,
                 buf,
                 Irqs,
                 [
-                    // QUESTION: Are Cycles125 the correct number of cycles?
-                    (r.accel_1.reborrow_adc(), Cycles125),
-                    (r.accel_2.reborrow_adc(), Cycles125),
-                    (r.brakes_1.reborrow_adc(), Cycles125),
-                    (r.brakes_2.reborrow_adc(), Cycles125),
-                    (r.window_min.reborrow_adc(), Cycles125),
-                    (r.window_max.reborrow_adc(), Cycles125),
-                    (r.threshold.reborrow_adc(), Cycles125),
+                    // 125 was set arbitrarily and the adc buffer size was calculated based on this
+                    (r.accel_1.degrade_adc(), Cycles125),
+                    (r.accel_2.degrade_adc(), Cycles125),
+                    (r.brakes_1.degrade_adc(), Cycles125),
+                    (r.brakes_2.degrade_adc(), Cycles125),
                 ]
                 .into_iter(),
                 None,
+                [
+                    // 6405 chosen just so it can cycle slower. Same method as the fast ones
+                    (r.window_min.degrade_adc(), Cycles6405),
+                    (r.window_max.degrade_adc(), Cycles6405),
+                    (r.threshold.degrade_adc(), Cycles6405),
+                ],
+                // Trigger set to software trigger so the modulo check can work
+                InjectedAdcTrigger::from(TIM1_TRGO, Exten::Disabled),
+                Async,
             );
         // Keep reads on sweep boundaries so index 0 is always accel_1
-        rb_adc.set_alignment(NUM_ADCS);
-        rb_adc.start();
-        Adcs {
-            // resources: r,
-            adc: rb_adc,
-        }
+        fast_adc.set_alignment(NUM_FAST);
+        fast_adc.start();
+        Adcs { fast_adc, slow_adc }
     }
-    pub async fn read(&mut self) -> Option<PedalsAdcReadings> {
+
+    pub fn read_fast(&mut self) -> Option<TimeSensitiveAdcReadings> {
         let mut readings: [u16; DMA_BUF_LEN / 2] = [0u16; DMA_BUF_LEN / 2];
-        if self.adc.read_latest(&mut readings) > 0 {
-            Some(PedalsAdcReadings::from(readings))
+        let n = self.fast_adc.read_latest(&mut readings);
+        if n > 0 {
+            Some(TimeSensitiveAdcReadings::from(&readings[..n]))
         } else {
             None
         }
     }
+
+    // Starts one injected sweep and waits for its end-of-sequence interrupt
+    pub async fn read_slow(&mut self) -> SlowAdcReadings {
+        let mut readings = [0u16; NUM_SLOW];
+        self.slow_adc.read(&mut readings).await;
+        // Indices follow the injected sequence order in Adcs::new()
+        SlowAdcReadings {
+            window_min: readings[0],
+            window_max: readings[1],
+            threshold: readings[2],
+        }
+    }
 }
 
-impl From<[u16; DMA_BUF_LEN / 2]> for PedalsAdcReadings {
-    fn from(value: [u16; DMA_BUF_LEN / 2]) -> Self {
+impl From<&[u16]> for TimeSensitiveAdcReadings {
+    fn from(value: &[u16]) -> Self {
         // Go through the ADC buffer and average each field
-        let sweeps = value.chunks_exact(NUM_ADCS);
+        let sweeps = value.chunks_exact(NUM_FAST);
         let count = sweeps.len() as u32;
-        let mut sums = [0u32; NUM_ADCS];
+        let mut sums = [0u32; NUM_FAST];
         for sweep in sweeps {
             for (sum, v) in sums.iter_mut().zip(sweep) {
                 *sum += u32::from(*v);
             }
         }
-        let avg = |i: usize| (sums[i] / count) as u16;
+        let avg = |i: usize| (if count != 0 { sums[i] / count } else { 0 }) as u16;
 
-        // Indices follow the channel order passed to into_ring_buffered() in Adcs::new()
-        PedalsAdcReadings {
+        // Indices follow the regular sequence order in Adcs::new()
+        TimeSensitiveAdcReadings {
             accel_1: (avg(0)),
             accel_2: (avg(1)),
             brakes_1: (avg(2)),
             brakes_2: (avg(3)),
-            window_min: (avg(4)),
-            window_max: (avg(5)),
-            threshold: (avg(6)),
         }
     }
 }
@@ -116,12 +152,11 @@ impl From<[u16; DMA_BUF_LEN / 2]> for PedalsAdcReadings {
 pub async fn pedals_task(r: PedalsResources) -> ! {
     let mut buf: [u16; DMA_BUF_LEN] = [0; DMA_BUF_LEN];
     let mut adcs = Adcs::new(r, &mut buf);
-    let mut ticker = Ticker::every(Duration::from_millis(5));
+    let mut ticker = Ticker::every(Duration::from_millis(2));
     let mut num_ticks: u16 = 0;
     loop {
         ticker.next().await;
-        // TODO: Threshold and trigger checks
-        if let Some(readings) = adcs.read().await {
+        if let Some(readings) = adcs.read_fast() {
             can::OUTGOING
                 .send(
                     cangen::PedalSensorReadings::new()
@@ -132,16 +167,17 @@ pub async fn pedals_task(r: PedalsResources) -> ! {
                         .to_can_frame(),
                 )
                 .await;
-            if num_ticks % 20 == 0 {
-                can::OUTGOING
-                    .send(
-                        cangen::BrakeWindows::new()
-                            .with_window_min(readings.window_min)
-                            .with_window_max(readings.window_max)
-                            .to_can_frame(),
-                    )
-                    .await
-            }
+        }
+        if num_ticks % SLOW_EVERY_TICKS == 0 {
+            let slow = adcs.read_slow().await;
+            can::OUTGOING
+                .send(
+                    cangen::BrakeWindows::new()
+                        .with_window_min(slow.window_min)
+                        .with_window_max(slow.window_max)
+                        .to_can_frame(),
+                )
+                .await
         }
         num_ticks = num_ticks.wrapping_add(1);
     }

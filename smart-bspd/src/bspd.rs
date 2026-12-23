@@ -6,7 +6,11 @@ use embassy_stm32::{
     bind_interrupts, pac, peripherals,
 };
 use embassy_time::{Duration, Ticker};
-use uom::si::{electric_potential::volt, f32::ElectricPotential};
+use uom::si::{
+    electric_current::ampere,
+    electric_potential::volt,
+    f32::{ElectricCurrent, ElectricPotential},
+};
 
 use crate::can;
 
@@ -14,6 +18,24 @@ bind_interrupts!(struct Irqs {
     ADC1 => embassy_stm32::adc::InterruptHandler<peripherals::ADC1>;
     GPDMA1_CHANNEL1 => embassy_stm32::dma::InterruptHandler<peripherals::GPDMA1_CH1>;
 });
+
+// uom's Quantity::new() is not a const fn, so the centers are stored as plain volts here and
+// wrapped in ElectricPotential at the call site.
+struct LfiuConstants {
+    // Sensitivity in V/A, in the same voltage domain adc_to_voltage() returns
+    pub ratio_low: f32,
+    pub ratio_high: f32,
+    // Zero-current voltage in volts, in the same voltage domain adc_to_voltage() returns
+    pub center_low: f32,
+    pub center_high: f32,
+}
+// TODO: placeholder values, calibrate on the board
+const LFIU_CONSTANTS: LfiuConstants = LfiuConstants {
+    ratio_low: 1.0,
+    ratio_high: 1.0,
+    center_low: 1.0,
+    center_high: 1.0,
+};
 
 // Note for reviewer: verify that these are the correct inputs and outputs for bspd
 pub struct BspdResources {
@@ -33,8 +55,8 @@ pub struct BspdAdcReadings {
     // window_max: ElectricPotential,
     // window_min: ElectricPotential,
     // threshold: ElectricPotential,
-    low_voltage: ElectricPotential,
-    high_voltage: ElectricPotential,
+    low_raw: u16,
+    high_raw: u16,
 }
 
 // Each half-buffer read must hold a whole number of NUM_ADCS-channel sweeps.
@@ -56,6 +78,7 @@ impl<'d> Adcs<'d> {
                 buf,
                 Irqs,
                 [
+                    // The ADC runs at a clock speed of 200MHZ
                     // (r.window_max.reborrow_adc(), SampleTime::Cycles125),
                     // (r.window_min.reborrow_adc(), SampleTime::Cycles125),
                     // (r.threshold.reborrow_adc(), SampleTime::Cycles125),
@@ -75,16 +98,17 @@ impl<'d> Adcs<'d> {
     }
     pub async fn read(&mut self) -> Option<BspdAdcReadings> {
         let mut readings: [u16; DMA_BUF_LEN / 2] = [0u16; DMA_BUF_LEN / 2];
-        if self.adc.read_latest(&mut readings) > 0 {
-            Some(BspdAdcReadings::from(readings))
+        let n = self.adc.read_latest(&mut readings);
+        if n > 0 {
+            Some(BspdAdcReadings::from(&readings[..n]))
         } else {
             None
         }
     }
 }
 
-impl From<[u16; DMA_BUF_LEN / 2]> for BspdAdcReadings {
-    fn from(value: [u16; DMA_BUF_LEN / 2]) -> Self {
+impl From<&[u16]> for BspdAdcReadings {
+    fn from(value: &[u16]) -> Self {
         // Go through the ADC buffer and average each field
         let sweeps = value.chunks_exact(NUM_ADCS);
         let count = sweeps.len() as u32;
@@ -94,41 +118,75 @@ impl From<[u16; DMA_BUF_LEN / 2]> for BspdAdcReadings {
                 *sum += u32::from(*v);
             }
         }
-        let avg = |i: usize| (sums[i] / count) as u16;
+        let avg = |i: usize| (if count != 0 { sums[i] / count } else { 0 }) as u16;
+
+        // Indices follow the regular sequence order in Adcs::new()
 
         BspdAdcReadings {
             // window_max: adc_to_voltage(avg(0) as f32),
             // window_min: adc_to_voltage(avg(1) as f32),
             // threshold: adc_to_voltage(avg(2) as f32),
-            low_voltage: adc_to_voltage(avg(0) as f32),
-            high_voltage: adc_to_voltage(avg(1) as f32),
+            low_raw: avg(0),
+            high_raw: avg(1),
         }
     }
 }
 
+// LFIU data gets sent as a raw ADC value but represents a voltage value which represents a current
+// value
+// This goes from adc->voltage where 0<= voltage 0<=5
 fn adc_to_voltage(adc: f32) -> ElectricPotential {
-    ElectricPotential::new::<volt>(adc * 5.0 / 4096.0)
+    // 3.3 b/c VREF=3V3; 4095 b/c ADC conversion
+    ElectricPotential::new::<volt>(adc * 3.3 / 4095.0)
+}
+
+// Constructs the current field of a BSPD can frame given the raw ADC
+fn adc_to_current(adc: f32, center: ElectricPotential, ratio: f32) -> ElectricCurrent {
+    ElectricCurrent::new::<ampere>((adc_to_voltage(adc) - center).get::<volt>() / ratio)
 }
 
 #[embassy_executor::task]
 pub async fn bspd_task(r: BspdResources) -> ! {
+    let mut ticker = Ticker::every(BSPD_PERIOD);
     let mut buf: [u16; DMA_BUF_LEN] = [0; DMA_BUF_LEN];
     let mut adcs = Adcs::new(r, &mut buf);
     loop {
+        ticker.next().await;
+
         // TODO: Threshold and trigger checks
         if let Some(readings) = adcs.read().await {
             // function is known.
+            let low = readings.low_raw as f32;
+            let high = readings.high_raw as f32;
             can::OUTGOING
                 .send(
                     cangen::LfiuLowCurrentAdcReadings::new()
-                        .with_voltage(readings.low_voltage.get::<volt>())
+                        .with_raw(readings.low_raw)
+                        .with_voltage(adc_to_voltage(low).get::<volt>())
+                        .with_current(
+                            adc_to_current(
+                                low,
+                                ElectricPotential::new::<volt>(LFIU_CONSTANTS.center_low),
+                                LFIU_CONSTANTS.ratio_low,
+                            )
+                            .get::<ampere>(),
+                        )
                         .to_can_frame(),
                 )
                 .await;
             can::OUTGOING
                 .send(
                     cangen::LfiuHighCurrentAdcReadings::new()
-                        .with_voltage(readings.high_voltage.get::<volt>())
+                        .with_raw(readings.high_raw)
+                        .with_voltage(adc_to_voltage(high).get::<volt>())
+                        .with_current(
+                            adc_to_current(
+                                high,
+                                ElectricPotential::new::<volt>(LFIU_CONSTANTS.center_high),
+                                LFIU_CONSTANTS.ratio_high,
+                            )
+                            .get::<ampere>(),
+                        )
                         .to_can_frame(),
                 )
                 .await;

@@ -13,7 +13,6 @@ use embassy_stm32::peripherals::GPDMA1_CH0;
 use embassy_stm32::time::Hertz;
 use embassy_stm32::{Config, bind_interrupts, dma, interrupt};
 
-
 use embassy_stm32::exti::{self};
 use embassy_stm32::gpio::Pull;
 
@@ -37,6 +36,8 @@ bind_interrupts!(struct Irqs {
 async fn main(spawner: Spawner) -> ! {
     info!("Initializing project...");
 
+    // Just look at the IOC for this
+    // See commit 4180955f if this doesn't work
     let mut config = Config::default();
     {
         use embassy_stm32::rcc::*;
@@ -48,20 +49,20 @@ async fn main(spawner: Spawner) -> ! {
 
         config.rcc.pll1 = Some(Pll {
             source: PllSource::Hse,
-            prediv: PllPreDiv::Div5,
-            mul: PllMul::Mul80,
-            divp: Some(PllDiv::Div2), // 200 Mhz
-            divq: Some(PllDiv::Div2), // 200 Mhz
-            divr: None,
+            prediv: PllPreDiv::Div1,
+            mul: PllMul::Mul100,
+            divp: Some(PllDiv::Div2),
+            divq: Some(PllDiv::Div11),
+            divr: Some(PllDiv::Div2),
         });
 
         config.rcc.pll2 = Some(Pll {
             source: PllSource::Hse,
-            prediv: PllPreDiv::Div5,
-            mul: PllMul::Mul60,
-            divp: Some(PllDiv::Div10), // 30 Mhz
-            divq: None,
-            divr: Some(PllDiv::Div3), // 100 MHz
+            prediv: PllPreDiv::Div1,
+            mul: PllMul::Mul129,
+            divp: Some(PllDiv::Div2),
+            divq: Some(PllDiv::Div2),
+            divr: Some(PllDiv::Div2),
         });
 
         config.rcc.sys = Sysclk::Pll1P;
@@ -70,7 +71,7 @@ async fn main(spawner: Spawner) -> ! {
         config.rcc.apb2_pre = APBPrescaler::Div1; // 200 Mhz
         config.rcc.apb3_pre = APBPrescaler::Div1; // 200 Mhz
         config.rcc.voltage_scale = VoltageScale::Scale1;
-        config.rcc.mux.adcdacsel = mux::Adcdacsel::Pll2R;
+        config.rcc.mux.adcdacsel = mux::Adcdacsel::Hclk2;
         config.rcc.mux.fdcan12sel = mux::Fdcansel::Hse;
     }
 
