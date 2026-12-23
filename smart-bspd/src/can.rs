@@ -1,8 +1,9 @@
 //! CAN bring-up for Smart BSPD.
 
-use can_handler::NerCan;
-use cangen::Msg;
+use can_handler::{NerCan, StdFilter};
+use cangen::{CanMessage, Msg};
 use defmt::debug;
+use embassy_stm32::can::filter::StandardFilterSlot;
 use embassy_stm32::can::{
     CanConfigurator, CanRx, CanTx, Frame, IT0InterruptHandler, IT1InterruptHandler,
 };
@@ -11,8 +12,8 @@ use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_sync::channel::Channel;
 
 bind_interrupts!(struct Irqs {
-    FDCAN1_IT0 => IT0InterruptHandler<peripherals::FDCAN1>;
-    FDCAN1_IT1 => IT1InterruptHandler<peripherals::FDCAN1>;
+    FDCAN2_IT0 => IT0InterruptHandler<peripherals::FDCAN2>;
+    FDCAN2_IT1 => IT1InterruptHandler<peripherals::FDCAN2>;
 });
 
 /// Capacity of each CAN channel, in `Frame`s.
@@ -25,33 +26,42 @@ pub static OUTGOING: Channel<ThreadModeRawMutex, Frame, CHANNEL_SIZE> = Channel:
 
 /// Peripherals the CAN bus is wired to.
 pub struct CanPins {
-    // WARN: (2026-11-08) h5-projects-rs assumes the other mc is in use.
-    // It should be feature flagged and allow for FDCAN1 on this board
-    // The difference between FDCAN1 and FDCAN2 is not significant for our usecase.
-    pub can: Peri<'static, peripherals::FDCAN1>,
+    // The controller and pins must match the smart_bspd pins in atlas/src/main.rs.
+    pub can: Peri<'static, peripherals::FDCAN2>,
     // Pins current for board STM32H523CET6 on Smart-BSPD altium
     // link: https://northeastern-fsae.365.altium.com/designs/3F83113A-0E76-4380-83BD-698066433455
-    pub rx: Peri<'static, peripherals::PB8>,
-    pub tx: Peri<'static, peripherals::PB7>,
+    pub rx: Peri<'static, peripherals::PB12>,
+    pub tx: Peri<'static, peripherals::PB13>,
 }
 
 /// initializes FDCAN peripheral and returns the split CanTx and CanRx structs
 pub fn init(pins: CanPins) -> (CanTx<'static>, CanRx<'static>) {
     let configurator = CanConfigurator::new(pins.can, pins.rx, pins.tx, Irqs);
-    // TODO: Create filters
 
-    let can = NerCan::init(configurator);
-    //TODO: Set filters
+    // TODO: Add filters for any other received messages
+    let can = NerCan::init(configurator).with_standard_filters(&[StdFilter {
+        slot: StandardFilterSlot::_0,
+        id1: cangen::SmartBspdBootRequest::ID,
+        id2: None,
+    }]);
     let (tx, rx, _props) = can.start();
 
     (tx, rx)
 }
 
 #[embassy_executor::task]
-pub async fn can_inbox_task() -> ! {
+pub async fn can_inbox_task(mut bootloader: boot_control::Bootloader<'static>) -> ! {
     loop {
         let frame = INCOMING.receive().await;
         match Msg::decode(&frame) {
+            Some(Msg::SmartBspdBootRequest(_)) => {
+                if !frame.header().rtr() && boot_control::is_valid_request(frame.data()) {
+                    // Begin cleanup before reset: add application-specific shutdown here.
+
+                    // End cleanup before reset.
+                    bootloader.enter_bootloader();
+                }
+            }
             // TODO: Match on received frames (if any exist)
             Some(_) => debug!("Unknown message"),
             _ => {

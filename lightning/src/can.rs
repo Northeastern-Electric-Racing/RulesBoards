@@ -1,4 +1,5 @@
 use crate::statemachine;
+use can_handler::{ExtFilter, NerCan, StdFilter};
 use cangen::{CanMessage, Msg, ToCanFrame};
 use core::fmt::Debug;
 use defmt::{debug, warn};
@@ -7,7 +8,6 @@ use embassy_stm32::{Peri, bind_interrupts, can, peripherals};
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_time::{Duration, Instant, Ticker};
-use can_handler::{ExtFilter, NerCan, StdFilter};
 
 pub const GRACE_PERIOD_DURATION: Duration = Duration::from_secs(5); // Needs to be public such that state can read it
 
@@ -36,7 +36,7 @@ pub static OUTGOING: Channel<ThreadModeRawMutex, Frame, CHANNEL_SIZE> = Channel:
 /// Peripherals the CAN bus is wired to.
 pub struct CanPins {
     pub can: Peri<'static, peripherals::FDCAN2>,
-    pub rx: Peri<'static, peripherals::PB12>,
+    pub rx: Peri<'static, peripherals::PA0>,
     pub tx: Peri<'static, peripherals::PB13>,
 }
 pub fn init(pins: CanPins) -> (CanTx<'static>, CanRx<'static>) {
@@ -52,6 +52,11 @@ pub fn init(pins: CanPins) -> (CanTx<'static>, CanRx<'static>) {
             StdFilter {
                 slot: can::filter::StandardFilterSlot::_1,
                 id1: cangen::ImdGeneralInformation::ID,
+                id2: None,
+            },
+            StdFilter {
+                slot: can::filter::StandardFilterSlot::_2,
+                id1: cangen::LightningBootRequest::ID,
                 id2: None,
             },
         ])
@@ -81,11 +86,21 @@ pub async fn can_pulse_task() -> ! {
 }
 
 #[embassy_executor::task]
-pub async fn can_inbox_task() -> ! {
+pub async fn can_inbox_task(mut bootloader: boot_control::Bootloader<'static>) -> ! {
     let boot_time: Instant = Instant::now();
 
     loop {
-        let latest: Option<FaultframeState> = match Msg::decode(&INCOMING.receive().await) {
+        let frame = INCOMING.receive().await;
+        let latest: Option<FaultframeState> = match Msg::decode(&frame) {
+            Some(Msg::LightningBootRequest(_)) => {
+                if !frame.header().rtr() && boot_control::is_valid_request(frame.data()) {
+                    // Begin cleanup before reset: add application-specific shutdown here.
+
+                    // End cleanup before reset.
+                    bootloader.enter_bootloader();
+                }
+                None
+            }
             Some(Msg::ImdGeneralInformation(m)) => {
                 if m.device_error() || m.HV_pos_conn_fail() {
                     Some(FaultframeState::IMDFault)

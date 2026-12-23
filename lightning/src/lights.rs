@@ -1,6 +1,6 @@
 use embassy_stm32::Peri;
 use embassy_stm32::gpio::{Level, Output, Speed};
-use embassy_stm32::peripherals::{PA4, PA3};
+use embassy_stm32::peripherals::{PA3, PA4};
 
 /// Owns the two status LEDs
 pub struct Leds {
