@@ -1,0 +1,35 @@
+name: Rust CI
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Clone repo
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          rustflags: ""
+      - name: Build lightning
+        run: cargo build --verbose -p lightning
+      - name: Clippy lightning
+        run: cargo clippy -p lightning -- -D warnings -A dead_code
+      - name: Build smart-bspd
+        run: cargo build --verbose -p smart-bspd
+      - name: Clippy smart-bspd
+        run: cargo clippy -p smart-bspd -- -D warnings -A dead_code
+      - name: Format
+        run: cargo fmt --verbose --all --check
