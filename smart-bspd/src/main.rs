@@ -5,14 +5,12 @@ use cortex_m::peripheral::SCB;
 use cortex_m_rt::{ExceptionFrame, exception};
 use defmt::*;
 use embassy_executor::{InterruptExecutor, Spawner};
-use embassy_stm32::{pac, wdg::IndependentWatchdog};
+use embassy_stm32::wdg::IndependentWatchdog;
 use embassy_time::Timer;
 use {defmt_rtt as _, panic_probe as _};
 
 use embassy_stm32::adc::{self, Adc, AdcChannel, BasicAdcRegs, RxDma, SampleTime};
-use embassy_stm32::peripherals::{
-    ADC1, GPDMA1_CH0, PA0, PA1, PA6, PA7, PB0, PB1, PC13, PC14, PC15,
-};
+use embassy_stm32::peripherals::{ADC1, GPDMA1_CH0, PA0, PA1, PA6, PA7, PB0, PB1};
 use embassy_stm32::time::Hertz;
 use embassy_stm32::{Config, Peri, bind_interrupts, dma, interrupt};
 use embassy_time::{Duration, Instant, Ticker};
