@@ -39,7 +39,8 @@ const LFIU_CONSTANTS: LfiuConstants = LfiuConstants {
 
 // Note for reviewer: verify that these are the correct inputs and outputs for bspd
 pub struct BspdResources {
-    pub adc: Peri<'static, peripherals::ADC1>,
+    pub adc_1: Peri<'static, peripherals::ADC1>,
+    pub adc_2: Peri<'static, peripherals::ADC2>,
     pub dma: Peri<'static, peripherals::GPDMA1_CH1>,
     pub integrity: Peri<'static, peripherals::PC14>,
     pub trigger: Peri<'static, peripherals::PC15>,
@@ -67,12 +68,14 @@ const BSPD_PERIOD: Duration = Duration::from_millis(5);
 
 struct Adcs<'d> {
     // ADC1 samples `low_current` and `high_current`, in that order
-    adc: RingBufferedAdc<'d, pac::adc::Adc>,
+    adc_1: RingBufferedAdc<'d, pac::adc::Adc>,
+    // The slow one
+    adc_2: RingBufferedAdc<'d, pac::adc::Adc>,
 }
 
 impl<'d> Adcs<'d> {
     pub fn new(mut r: BspdResources, buf: &'d mut [u16; DMA_BUF_LEN]) -> Self {
-        let mut rb_adc: RingBufferedAdc<'d, pac::adc::Adc> =
+        let mut fast_adc: RingBufferedAdc<'d, pac::adc::Adc> =
             Adc::new(r.adc, Irqs, Default::default()).into_ring_buffered(
                 r.dma,
                 buf,

@@ -119,8 +119,10 @@ async fn main(spawner: Spawner) -> ! {
         }
         spawner.spawn(
             pedals::pedals_task(pedals::PedalsResources {
-                adc: p.ADC1,
-                dma: p.GPDMA1_CH1,
+                adc_1: p.ADC1,
+                adc_2: p.ADC2,
+                dma_1: p.GPDMA1_CH1,
+                dma_2: p.GPDMA1_CH2,
                 brakes_1: p.PA6,
                 brakes_2: p.PA5,
                 accel_1: p.PA0,
