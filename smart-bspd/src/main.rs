@@ -16,7 +16,6 @@ use embassy_stm32::{Config, bind_interrupts, dma, interrupt};
 use embassy_stm32::exti::{self};
 use embassy_stm32::gpio::Pull;
 
-// mod adc;
 mod can;
 
 #[cfg(feature = "bspd")]
@@ -47,6 +46,8 @@ async fn main(spawner: Spawner) -> ! {
             mode: HseMode::Oscillator,
         });
 
+        // Claude seems to think that this will panic on startup, I'm not necessarily convinced, but
+        // look here if it panics on startup
         config.rcc.pll1 = Some(Pll {
             source: PllSource::Hse,
             prediv: PllPreDiv::Div1,
@@ -151,71 +152,3 @@ async fn main(spawner: Spawner) -> ! {
 unsafe fn HardFault(_frame: &ExceptionFrame) -> ! {
     SCB::sys_reset() // <- you could do something other than reset
 }
-
-/*
-async fn adc_task<'a, T, D, I>(
-    adc: Peri<'a, T>,
-    mut dma: Peri<'a, D>,
-    irq: I,
-    sender: VoltageSender,
-    mut pin1: impl AdcChannel<'_, T>,
-    mut pin2: impl AdcChannel<'_, T>,
-    mut pin3: impl AdcChannel<'_, T>,
-    mut pin4: impl AdcChannel<'_, T>,
-    mut pin5: impl AdcChannel<'_, T>,
-    mut pin6: impl AdcChannel<'_, T>,
-) where
-    T: adc::Instance,
-    T::Regs: BasicAdcRegs<SampleTime = SampleTime>,
-    D: RxDma<T>,
-    I: interrupt::typelevel::Binding<D::Interrupt, dma::InterruptHandler<D>> + Copy,
-{
-    let mut adc = Adc::new_blocking(adc, adc::Config::default());
-
-    info!("adc init");
-
-    let mut ticker = Ticker::every(Duration::from_millis(500));
-    let mut tic = Instant::now();
-    let mut buffer = [0u16; 512];
-    let mut seq = 0u32;
-    loop {
-        // This is not a true continuous read as there is downtime between each
-        // call to Adc::read where the ADC is sitting idle
-        adc.read_sequence(
-            dma.reborrow(),
-            irq,
-            [
-                (pin1.reborrow_adc(), SampleTime::Cycles6405),
-                (pin2.reborrow_adc(), SampleTime::Cycles6405),
-                (pin3.reborrow_adc(), SampleTime::Cycles6405),
-                (pin4.reborrow_adc(), SampleTime::Cycles6405),
-                (pin5.reborrow_adc(), SampleTime::Cycles6405),
-                (pin6.reborrow_adc(), SampleTime::Cycles6405),
-                // 640.5 cycles * 6 channels * 50 MHz = 768 us per sample, or 1.3 kHz
-            ]
-            .into_iter(),
-            None,
-            &mut buffer[0..6],
-        )
-        .await;
-        let toc = Instant::now();
-        info!("\n adc: {} dt = {}", buffer[0..6], (toc - tic).as_micros());
-        tic = toc;
-
-        let sample = Voltages {
-            apps1: (buffer[0] as f32) * 5.0 / 4096.0,
-            apps2: (buffer[1] as f32) * 5.0 / 4096.0,
-            bspd: (buffer[2] as f32) * 5.0 / 4096.0,
-            bspd_thresh: (buffer[3] as f32) * 5.0 / 4096.0,
-            bspd_max: (buffer[4] as f32) * 5.0 / 4096.0,
-            bspd_min: (buffer[5] as f32) * 5.0 / 4096.0,
-            seq,
-        };
-
-        sender.send(sample);
-
-        seq = seq.wrapping_add(1);
-        ticker.next().await;
-    }
-}
-*/

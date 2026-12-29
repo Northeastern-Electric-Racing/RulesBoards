@@ -61,7 +61,7 @@ pub struct BspdAdcReadings {
 
 // Each half-buffer read must hold a whole number of NUM_ADCS-channel sweeps.
 const DMA_BUF_LEN: usize = 120;
-const NUM_ADCS: usize = 2;
+const NUM_ADCS: usize = 5;
 
 const BSPD_PERIOD: Duration = Duration::from_millis(100);
 
@@ -135,7 +135,7 @@ impl From<&[u16]> for BspdAdcReadings {
 // This goes from adc->voltage where 0<= voltage 0<=5
 fn adc_to_voltage(adc: f32) -> ElectricPotential {
     // 3.3 b/c VREF=3V3; 4095 b/c ADC conversion
-    ElectricPotential::new::<volt>(adc * 3.3 / 4095.0)
+    ElectricPotential::new::<volt>((adc / 4095.0) * 3.3)
 }
 
 // Constructs the current field of a BSPD can frame given the raw ADC
