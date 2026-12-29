@@ -112,7 +112,7 @@ dependencies = [
 [[package]]
 name = "cangen"
 version = "0.1.0"
-source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=27A#2638df37e35b0296c3ebf19416f5725c19b404ba"
+source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=27A#fd7792d773589c3abaeeff19feecffca18ec5b7f"
 dependencies = [
  "bitfield-struct",
  "cangen-macro 0.1.0 (git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=27A)",
@@ -134,7 +134,7 @@ dependencies = [
 [[package]]
 name = "cangen-macro"
 version = "0.1.0"
-source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=27A#2638df37e35b0296c3ebf19416f5725c19b404ba"
+source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=27A#fd7792d773589c3abaeeff19feecffca18ec5b7f"
 dependencies = [
  "definition-rs 0.1.0 (git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=27A)",
  "heck",
@@ -263,7 +263,7 @@ dependencies = [
 [[package]]
 name = "definition-rs"
 version = "0.1.0"
-source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=27A#2638df37e35b0296c3ebf19416f5725c19b404ba"
+source = "git+https://github.com/Northeastern-Electric-Racing/firmware-rs.git?branch=27A#fd7792d773589c3abaeeff19feecffca18ec5b7f"
 dependencies = [
  "proc-macro2",
  "quote",

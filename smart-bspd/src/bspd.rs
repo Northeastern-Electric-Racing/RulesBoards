@@ -52,9 +52,9 @@ pub struct BspdResources {
 
 #[derive(Debug)]
 pub struct BspdAdcReadings {
-    window_max: ElectricPotential,
-    window_min: ElectricPotential,
-    threshold: ElectricPotential,
+    window_max: u16,
+    window_min: u16,
+    threshold: u16,
     low_raw: u16,
     high_raw: u16,
 }
@@ -121,9 +121,9 @@ impl From<&[u16]> for BspdAdcReadings {
         // Indices follow the regular sequence order in Adcs::new()
 
         BspdAdcReadings {
-            window_max: ElectricPotential::new::<volt>(avg(0) as f32),
-            window_min: ElectricPotential::new::<volt>(avg(1) as f32),
-            threshold: ElectricPotential::new::<volt>(avg(2) as f32),
+            window_max: avg(0),
+            window_min: avg(1),
+            threshold: avg(2),
             low_raw: avg(3),
             high_raw: avg(4),
         }
@@ -189,10 +189,10 @@ pub async fn bspd_task(r: BspdResources) -> ! {
                 .await;
             can::OUTGOING
                 .send(
-                    cangen::BrakeWindows::new()
-                        .with_window_min(readings.window_min.get::<volt>())
-                        .with_window_max(readings.window_max.get::<volt>())
-                        .with_threshold(readings.threshold.get::<volt>())
+                    cangen::BspdWindows::new()
+                        .with_window_min(readings.window_min)
+                        .with_window_max(readings.window_max)
+                        .with_threshold(readings.threshold)
                         .to_can_frame(),
                 )
                 .await;

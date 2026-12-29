@@ -193,9 +193,10 @@ pub async fn pedals_task(r: PedalsResources) -> ! {
         {
             can::OUTGOING
                 .send(
-                    cangen::BrakeWindows::new()
+                    cangen::PedalsWindows::new()
                         .with_window_min(slow.window_min)
                         .with_window_max(slow.window_max)
+                        .with_threshold(slow.threshold)
                         .to_can_frame(),
                 )
                 .await
