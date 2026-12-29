@@ -39,23 +39,22 @@ const LFIU_CONSTANTS: LfiuConstants = LfiuConstants {
 
 // Note for reviewer: verify that these are the correct inputs and outputs for bspd
 pub struct BspdResources {
-    pub adc_1: Peri<'static, peripherals::ADC1>,
-    pub adc_2: Peri<'static, peripherals::ADC2>,
+    pub adc: Peri<'static, peripherals::ADC1>,
     pub dma: Peri<'static, peripherals::GPDMA1_CH1>,
     pub integrity: Peri<'static, peripherals::PC14>,
     pub trigger: Peri<'static, peripherals::PC15>,
-    // pub window_max: Peri<'static, peripherals::PB0>,
-    // pub window_min: Peri<'static, peripherals::PB1>,
-    // pub threshold: Peri<'static, peripherals::PA7>,
+    pub window_max: Peri<'static, peripherals::PB0>,
+    pub window_min: Peri<'static, peripherals::PB1>,
+    pub threshold: Peri<'static, peripherals::PA7>,
     pub low_current: Peri<'static, peripherals::PA6>,
     pub high_current: Peri<'static, peripherals::PA5>,
 }
 
 #[derive(Debug)]
 pub struct BspdAdcReadings {
-    // window_max: ElectricPotential,
-    // window_min: ElectricPotential,
-    // threshold: ElectricPotential,
+    window_max: ElectricPotential,
+    window_min: ElectricPotential,
+    threshold: ElectricPotential,
     low_raw: u16,
     high_raw: u16,
 }
@@ -64,40 +63,36 @@ pub struct BspdAdcReadings {
 const DMA_BUF_LEN: usize = 120;
 const NUM_ADCS: usize = 2;
 
-const BSPD_PERIOD: Duration = Duration::from_millis(5);
+const BSPD_PERIOD: Duration = Duration::from_millis(100);
 
 struct Adcs<'d> {
-    // ADC1 samples `low_current` and `high_current`, in that order
-    adc_1: RingBufferedAdc<'d, pac::adc::Adc>,
-    // The slow one
-    adc_2: RingBufferedAdc<'d, pac::adc::Adc>,
+    // There are 2 adcs but only one is needed
+    adc: RingBufferedAdc<'d, pac::adc::Adc>,
 }
 
 impl<'d> Adcs<'d> {
     pub fn new(mut r: BspdResources, buf: &'d mut [u16; DMA_BUF_LEN]) -> Self {
-        let mut fast_adc: RingBufferedAdc<'d, pac::adc::Adc> =
-            Adc::new(r.adc, Irqs, Default::default()).into_ring_buffered(
+        let mut adc: RingBufferedAdc<'d, pac::adc::Adc> = Adc::new(r.adc, Irqs, Default::default())
+            .into_ring_buffered(
                 r.dma,
                 buf,
                 Irqs,
                 [
                     // The ADC runs at a clock speed of 200MHZ
-                    // (r.window_max.reborrow_adc(), SampleTime::Cycles125),
-                    // (r.window_min.reborrow_adc(), SampleTime::Cycles125),
-                    // (r.threshold.reborrow_adc(), SampleTime::Cycles125),
+                    (r.window_max.reborrow_adc(), SampleTime::Cycles125),
+                    (r.window_min.reborrow_adc(), SampleTime::Cycles125),
+                    (r.threshold.reborrow_adc(), SampleTime::Cycles125),
                     (r.low_current.reborrow_adc(), SampleTime::Cycles125),
                     (r.high_current.reborrow_adc(), SampleTime::Cycles125),
                 ]
                 .into_iter(),
                 None,
             );
+
         // Keep reads on sweep boundaries so index 0 is always low_current
-        rb_adc.set_alignment(NUM_ADCS);
-        rb_adc.start();
-        Adcs {
-            // resources: r,
-            adc: rb_adc,
-        }
+        adc.set_alignment(NUM_ADCS);
+        adc.start();
+        Adcs { adc: adc }
     }
     pub async fn read(&mut self) -> Option<BspdAdcReadings> {
         let mut readings: [u16; DMA_BUF_LEN / 2] = [0u16; DMA_BUF_LEN / 2];
@@ -126,11 +121,11 @@ impl From<&[u16]> for BspdAdcReadings {
         // Indices follow the regular sequence order in Adcs::new()
 
         BspdAdcReadings {
-            // window_max: adc_to_voltage(avg(0) as f32),
-            // window_min: adc_to_voltage(avg(1) as f32),
-            // threshold: adc_to_voltage(avg(2) as f32),
-            low_raw: avg(0),
-            high_raw: avg(1),
+            window_max: ElectricPotential::new::<volt>(avg(0) as f32),
+            window_min: ElectricPotential::new::<volt>(avg(1) as f32),
+            threshold: ElectricPotential::new::<volt>(avg(2) as f32),
+            low_raw: avg(3),
+            high_raw: avg(4),
         }
     }
 }
@@ -156,7 +151,6 @@ pub async fn bspd_task(r: BspdResources) -> ! {
     loop {
         ticker.next().await;
 
-        // TODO: Threshold and trigger checks
         if let Some(readings) = adcs.read().await {
             // function is known.
             let low = readings.low_raw as f32;
@@ -190,6 +184,15 @@ pub async fn bspd_task(r: BspdResources) -> ! {
                             )
                             .get::<ampere>(),
                         )
+                        .to_can_frame(),
+                )
+                .await;
+            can::OUTGOING
+                .send(
+                    cangen::BrakeWindows::new()
+                        .with_window_min(readings.window_min.get::<volt>())
+                        .with_window_max(readings.window_max.get::<volt>())
+                        .with_threshold(readings.threshold.get::<volt>())
                         .to_can_frame(),
                 )
                 .await;

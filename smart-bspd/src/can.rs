@@ -11,8 +11,8 @@ use embassy_stm32::{Peri, bind_interrupts, peripherals};
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_sync::channel::Channel;
 bind_interrupts!(struct Irqs {
-    FDCAN1_IT0 => IT0InterruptHandler<peripherals::FDCAN1>;
-    FDCAN1_IT1 => IT1InterruptHandler<peripherals::FDCAN1>;
+    FDCAN2_IT0 => IT0InterruptHandler<peripherals::FDCAN2>;
+    FDCAN2_IT1 => IT1InterruptHandler<peripherals::FDCAN2>;
 });
 
 /// Capacity of each CAN channel, in `Frame`s.
@@ -28,14 +28,9 @@ const EXT_FILTERS: [ExtFilter; 0] = [];
 
 /// Peripherals the CAN bus is wired to.
 pub struct CanPins {
-    // WARN: (2026-11-08) h5-projects-rs assumes the other mc is in use.
-    // It should be feature flagged and allow for FDCAN1 on this board
-    // The difference between FDCAN1 and FDCAN2 is not significant for our usecase.
-    pub can: Peri<'static, peripherals::FDCAN1>,
-    // Pins current for board STM32H523CET6 on Smart-BSPD altium
-    // link: https://northeastern-fsae.365.altium.com/designs/3F83113A-0E76-4380-83BD-698066433455
-    pub rx: Peri<'static, peripherals::PB8>,
-    pub tx: Peri<'static, peripherals::PB7>,
+    pub can: Peri<'static, peripherals::FDCAN2>,
+    pub rx: Peri<'static, peripherals::PB12>,
+    pub tx: Peri<'static, peripherals::PB13>,
 }
 
 /// initializes FDCAN peripheral and returns the split CanTx and CanRx structs

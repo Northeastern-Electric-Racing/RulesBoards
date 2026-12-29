@@ -80,9 +80,9 @@ async fn main(spawner: Spawner) -> ! {
     can::start(
         spawner,
         can::CanPins {
-            can: p.FDCAN1,
-            rx: p.PB8,
-            tx: p.PB7,
+            can: p.FDCAN2,
+            rx: p.PB12,
+            tx: p.PB13,
         },
     );
 
@@ -90,7 +90,7 @@ async fn main(spawner: Spawner) -> ! {
 
     #[cfg(all(feature = "bspd", feature = "pedals"))]
     {
-        compile_error!("bspd and peadls are mutually exclusive features");
+        compile_error!("bspd and pedals are mutually exclusive features");
     }
     #[cfg(feature = "bspd")]
     {
@@ -103,6 +103,9 @@ async fn main(spawner: Spawner) -> ! {
             bspd::bspd_task(BspdResources {
                 adc: p.ADC1,
                 dma: p.GPDMA1_CH1,
+                window_max: p.PB0,
+                window_min: p.PB1,
+                threshold: p.PA7,
                 integrity: p.PC14,
                 trigger: p.PC15,
                 low_current: p.PA6,

@@ -30,5 +30,5 @@ workspace = true
 pedals = []
 bspd =[]
 # WARN: This is only here for LSP support. This should not be present in code that gets deployed to the car
-# default = ["pedals", "bspd"]  
-default = ["pedals"]
+default = ["pedals", "bspd"]  
+# default = ["pedals"]
